@@ -8,3 +8,4 @@
 | Apple API ile bağımsız doğrulama | Anahtar kapsamı kararı yasin'de | Grup hazırlığı CI manifestine dayanıyor | P2 |
 | Bildirim (APNs/FCM), Live Activity | Şartname sırası P2/P3 | Yok | P2 sonrası, opt-in |
 | Gerçek GitHub teslim kaybı uzlaştırması (kaynak API ile) | App kurulmadan test edilemez | Redelivery'ye dayanıyor | P0 pilotunda |
+- Flutter 3.48+ `package:flutter/material.dart` deprecated → `material_ui`. CI 3.47.2'ye sabit; geçiş yapılınca sabit kalkar.
