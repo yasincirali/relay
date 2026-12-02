@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Relay köprüsü: Claude Code hook'ları ve açık iş sinyalleri (şartname §06).
+
+Karar kaydı (2026-12-02):
+- Yalnız izinli alanlar gider: tür, zaman, oturum kimliği, aktör, iş kimliği, kanıt referansı.
+  Transkript, prompt, araç girdisi/çıktısı ASLA okunmaz ve gönderilmez (hook stdin'indeki
+  transcript_path dahil).
+- Durma (Stop/SubagentStop) devir değildir. Devir yalnız `relay.py handoff` ile, açıkça.
+- Hook hiçbir zaman oturumu bozmaz: hata sessizce yutulur, çıkış kodu 0, zaman aşımı 3 sn.
+- source_event_id deterministik: aynı hook iki kez koşarsa sunucu tek olay yazar.
+
+Ortam: RELAY_URL (https), RELAY_BRIDGE_TOKEN (kısa kapsamlı, tek proje), RELAY_ACTOR (ör. developer_efe).
+"""
+import hashlib
+import json
+import os
+import sys
+import urllib.request
+from datetime import datetime, timezone
+
+HOOK_TYPES = {
+    "SessionStart": "session.started",
+    "SessionEnd": "session.ended",
+    "SubagentStart": "agent.started",
+    "SubagentStop": "agent.stopped",
+}
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def post(events):
+    url, token = os.environ.get("RELAY_URL", ""), os.environ.get("RELAY_BRIDGE_TOKEN", "")
+    if not url.startswith("https://") and not url.startswith("http://localhost"):
+        return None  # Yapılandırılmamış ya da https değil: hiçbir şey gönderme.
+    if not token:
+        return None
+    req = urllib.request.Request(
+        url.rstrip("/") + "/v1/ingest/bridge",
+        data=json.dumps({"events": events}).encode(),
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=3) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def stable_id(*parts):
+    return hashlib.sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:32]
+
+
+def hook():
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        return
+    name = data.get("hook_event_name", "")
+    etype = HOOK_TYPES.get(name)
+    if not etype:
+        return
+    session = str(data.get("session_id", ""))[:200]
+    actor = os.environ.get("RELAY_ACTOR", "claude")
+    # Alt ajan kimliği varsa aktör onunla ayrışır; yoksa ana oturumun aktörü.
+    agent = data.get("agent_id") or data.get("agent_type")
+    if agent and name.startswith("Subagent"):
+        actor = f"{actor}/{str(agent)[:60]}"
+    meta = {}
+    if name == "SubagentStop" or name == "SessionEnd":
+        meta["outcome"] = "interrupted" if data.get("reason") in ("error", "interrupted") else "completed"
+    event = {
+        "schema_version": 1,
+        "source_event_id": stable_id(name, session, agent or "", data.get("source", "")),
+        "type": etype,
+        "occurred_at": now(),
+        "source_session_id": session or None,
+        "from_actor_id": actor,
+        "work_item_id": os.environ.get("RELAY_WORK_ITEM") or None,
+        "metadata": meta,
+    }
+    post([event])
+
+
+def signal(argv):
+    import argparse
+
+    ap = argparse.ArgumentParser(prog="relay.py")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for cmd in ("consult", "answer", "handoff", "review", "demo", "decision", "applied"):
+        p = sub.add_parser(cmd)
+        p.add_argument("--to")
+        p.add_argument("--work-item", default=os.environ.get("RELAY_WORK_ITEM"))
+        p.add_argument("--evidence")
+        p.add_argument("--cause")
+        p.add_argument("--summary", help="Kısa, ekranda metin olarak gösterilir; komut değildir.")
+        p.add_argument("--question")
+        p.add_argument("--recommendation")
+        p.add_argument("--impact")
+        p.add_argument("--option", action="append", help="id=Etiket (2-4 kez)")
+        p.add_argument("--what-changed")
+        p.add_argument("--test-steps")
+        p.add_argument("--build")
+        p.add_argument("--decision-id")
+        p.add_argument("--id", help="Tekilleştirme anahtarı; yoksa üretilir.")
+    a = ap.parse_args(argv)
+    types = {
+        "consult": "work.consult_requested", "answer": "work.consult_answered", "handoff": "work.handoff_confirmed",
+        "review": "review.requested", "demo": "demo.ready", "decision": "owner.decision_requested",
+        "applied": "owner.decision_applied",
+    }
+    meta = {}
+    if a.summary:
+        meta["summary"] = a.summary[:280]
+    if a.cmd == "decision":
+        meta.update(question=a.question, recommendation=a.recommendation, impact=a.impact,
+                    options=[{"id": o.split("=", 1)[0], "label": o.split("=", 1)[1]} for o in (a.option or [])])
+    if a.cmd == "demo":
+        meta.update(what_changed=a.what_changed, test_steps=a.test_steps, build_ref=a.build)
+    if a.cmd == "applied":
+        meta["decision_id"] = a.decision_id
+    event = {
+        "schema_version": 1,
+        "source_event_id": a.id or stable_id(a.cmd, a.to, a.work_item, a.evidence, now()),
+        "type": types[a.cmd],
+        "occurred_at": now(),
+        "from_actor_id": os.environ.get("RELAY_ACTOR", "claude"),
+        "to_actor_id": a.to,
+        "work_item_id": a.work_item,
+        "evidence_ref": a.evidence,
+        "causation_id": a.cause,
+        "metadata": {k: v for k, v in meta.items() if v is not None},
+    }
+    res = post([event])
+    print(json.dumps(res or {"sent": False, "reason": "RELAY_URL/RELAY_BRIDGE_TOKEN yok"}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "hook":
+        try:
+            hook()
+        except Exception:
+            pass  # Hook oturumu asla bozmaz.
+        sys.exit(0)
+    signal(sys.argv[1:])

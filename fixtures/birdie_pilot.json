@@ -1,0 +1,45 @@
+{
+  "_note": "ÖRNEK VERİ. Birdie-Smash pilot senaryosu (şartname §01, görsel kılavuz s.3). Gerçek PR değildir; P0'daki gerçek review gelince yerini gerçek olaylar alır.",
+  "workspace": { "name": "Murphysoft" },
+  "project": { "name": "Birdie-Smash", "slug": "birdie-smash", "sprint_label": "S12" },
+  "github": { "installation_id": "demo-installation", "repo_id": "demo-repo" },
+  "actors": [
+    { "actor_key": "owner", "display_name": "Sen", "role": "owner", "desk": "owner", "silhouette": "cap" },
+    { "actor_key": "lead_ada", "display_name": "Ada", "role": "lead", "desk": "lead", "silhouette": "bun" },
+    { "actor_key": "developer_efe", "display_name": "Efe", "role": "developer", "desk": "dev", "silhouette": "curly" },
+    { "actor_key": "reviewer_deniz", "display_name": "Deniz", "role": "reviewer", "desk": "review", "silhouette": "glasses" },
+    { "actor_key": "release_mert", "display_name": "Mert", "role": "release", "desk": "release", "silhouette": "beanie" }
+  ],
+  "sprint": {
+    "label": "S12", "goal": "Arkadaşınla oyna akışını TestFlight'a çıkar", "starts_on_offset_days": -3, "length_days": 10,
+    "scope": [ { "planned": 4, "reason": "Sprint planı" }, { "planned": 5, "reason": "Davet bağlantısı eklendi" } ]
+  },
+  "work_items": [
+    { "id": "wi_birdie_join", "title": "Katıl düğmesi ve davet akışı", "priority": 1, "assignee": "developer_efe", "size": "M", "status": "in_progress", "in_sprint": true },
+    { "id": "wi_birdie_invite_link", "title": "Davet bağlantısı", "priority": 2, "assignee": "developer_efe", "size": "S", "status": "accepted", "in_sprint": true },
+    { "id": "wi_birdie_lobby", "title": "Lobi ekranı sesleri", "priority": 2, "assignee": "lead_ada", "size": "S", "status": "accepted", "in_sprint": true },
+    { "id": "wi_birdie_ipad", "title": "iPad yerleşimi", "priority": 2, "assignee": null, "size": "L", "status": "blocked", "depends_on": ["wi_birdie_join"], "in_sprint": true },
+    { "id": "wi_birdie_presence", "title": "Çevrimiçi göstergesi", "priority": 3, "assignee": null, "size": "M", "status": "planned", "in_sprint": true },
+    { "id": "wi_birdie_leaderboard", "title": "Haftalık lider tablosu", "priority": 4, "assignee": null, "size": null, "status": "backlog", "in_sprint": false }
+  ],
+  "events": [
+    { "via": "claude_bridge", "schema_version": 1, "source_event_id": "birdie-231-session-01", "type": "session.started", "occurred_at": "T10:02", "from_actor_id": "developer_efe", "source_session_id": "sess_efe_01", "work_item_id": "wi_birdie_join" },
+    { "via": "claude_bridge", "schema_version": 1, "source_event_id": "birdie-231-agent-ada", "type": "agent.started", "occurred_at": "T10:05", "from_actor_id": "lead_ada", "source_session_id": "sess_ada_01" },
+    { "via": "claude_bridge", "schema_version": 1, "source_event_id": "birdie-231-consult-01", "type": "work.consult_requested", "occurred_at": "T10:12", "from_actor_id": "lead_ada", "to_actor_id": "developer_efe", "work_item_id": "wi_birdie_join", "correlation_id": "review_231", "metadata": { "summary": "Davet reddedilince Katıl düğmesi ne göstersin?" } },
+    { "via": "claude_bridge", "schema_version": 1, "source_event_id": "birdie-231-consult-01-answer", "type": "work.consult_answered", "occurred_at": "T10:20", "from_actor_id": "developer_efe", "to_actor_id": "lead_ada", "work_item_id": "wi_birdie_join", "causation_id": "birdie-231-consult-01", "correlation_id": "review_231", "metadata": { "summary": "Düğme pasif kalır, altında tek satır neden yazar." } },
+    { "via": "github", "schema_version": 1, "source_event_id": "gh-delivery-231-open:pr.opened", "type": "pr.opened", "occurred_at": "T10:30", "from_actor_id": "developer_efe", "evidence_ref": "pr:231", "work_item_id": "wi_birdie_join", "correlation_id": "pr:231", "metadata": { "number": "231", "head_sha": "a1b2c3d", "evidence_kind": "pr", "evidence_label": "PR #231" } },
+    { "via": "claude_bridge", "schema_version": 1, "source_event_id": "birdie-231-handoff-01", "type": "work.handoff_confirmed", "occurred_at": "T10:34", "from_actor_id": "developer_efe", "to_actor_id": "reviewer_deniz", "work_item_id": "wi_birdie_join", "correlation_id": "review_231", "causation_id": "birdie-231-consult-01", "evidence_ref": "pr:231" },
+    { "via": "github", "schema_version": 1, "source_event_id": "gh-delivery-231-rr:review.requested", "type": "review.requested", "occurred_at": "T10:34", "from_actor_id": "developer_efe", "to_actor_id": "reviewer_deniz", "evidence_ref": "pr:231", "correlation_id": "pr:231" },
+    { "via": "claude_bridge", "schema_version": 1, "source_event_id": "birdie-231-agent-efe-stop", "type": "agent.stopped", "occurred_at": "T10:40", "from_actor_id": "developer_efe", "source_session_id": "sess_efe_01", "metadata": { "outcome": "completed" } },
+    { "via": "github", "schema_version": 1, "source_event_id": "gh-delivery-231-rev:review.completed", "type": "review.completed", "occurred_at": "T10:52", "from_actor_id": "reviewer_deniz", "evidence_ref": "pr:231", "correlation_id": "pr:231", "metadata": { "state": "approved" } },
+    { "via": "github", "schema_version": 1, "source_event_id": "gh-delivery-231-merge:pr.merged", "type": "pr.merged", "occurred_at": "T10:55", "from_actor_id": "reviewer_deniz", "evidence_ref": "pr:231", "correlation_id": "pr:231", "metadata": { "number": "231", "head_sha": "a1b2c3d", "merge_commit_sha": "9f8e7d6", "evidence_kind": "commit", "evidence_label": "PR #231" } },
+    { "via": "github", "schema_version": 1, "source_event_id": "gh-delivery-ci-q:ci.queued", "type": "ci.queued", "occurred_at": "T10:56", "evidence_ref": "ci:7001", "correlation_id": "sha:9f8e7d6", "metadata": { "run_id": "7001", "head_sha": "9f8e7d6", "name": "ios-testflight", "evidence_kind": "ci_run", "evidence_label": "ios-testflight #412" } },
+    { "via": "github", "schema_version": 1, "source_event_id": "gh-delivery-ci-r:ci.running", "type": "ci.running", "occurred_at": "T10:57", "evidence_ref": "ci:7001", "correlation_id": "sha:9f8e7d6", "metadata": { "run_id": "7001", "head_sha": "9f8e7d6", "name": "ios-testflight" } },
+    { "via": "github", "schema_version": 1, "source_event_id": "gh-delivery-ci-c:ci.completed", "type": "ci.completed", "occurred_at": "T10:59", "evidence_ref": "ci:7001", "correlation_id": "sha:9f8e7d6", "metadata": { "run_id": "7001", "head_sha": "9f8e7d6", "name": "ios-testflight", "conclusion": "success" } },
+    { "via": "ci_manifest", "schema_version": 1, "source_event_id": "build-228-uploaded", "type": "build.uploaded", "occurred_at": "T10:59", "evidence_ref": "build:228", "correlation_id": "sha:9f8e7d6", "metadata": { "repo_id": "demo-repo", "workflow_run_id": "7001", "head_sha": "9f8e7d6", "apple_app_id": "demo-app", "platform": "IOS", "marketing_version": "1.0.0", "build_number": "228", "evidence_kind": "build", "evidence_label": "1.0.0 (228)" } },
+    { "via": "ci_manifest", "schema_version": 1, "source_event_id": "build-228-valid", "type": "build.processing", "occurred_at": "T11:00", "evidence_ref": "build:228", "correlation_id": "sha:9f8e7d6", "metadata": { "repo_id": "demo-repo", "workflow_run_id": "7001", "head_sha": "9f8e7d6", "apple_app_id": "demo-app", "platform": "IOS", "marketing_version": "1.0.0", "build_number": "228", "processing_state": "VALID" } },
+    { "via": "ci_manifest", "schema_version": 1, "source_event_id": "build-228-group", "type": "beta.group_ready", "occurred_at": "T11:01", "evidence_ref": "beta:ic-test", "correlation_id": "sha:9f8e7d6", "metadata": { "repo_id": "demo-repo", "workflow_run_id": "7001", "head_sha": "9f8e7d6", "apple_app_id": "demo-app", "platform": "IOS", "marketing_version": "1.0.0", "build_number": "228", "group_name": "İç Test", "group_type": "internal", "evidence_kind": "beta_group", "evidence_label": "İç Test grubu" } },
+    { "via": "claude_bridge", "schema_version": 1, "source_event_id": "birdie-231-demo-01", "type": "demo.ready", "occurred_at": "T11:02", "from_actor_id": "release_mert", "to_actor_id": "owner", "work_item_id": "wi_birdie_join", "evidence_ref": "pr:231", "metadata": { "what_changed": "Arkadaş davetinde Katıl düğmesi; davet reddedilince neden tek satırda yazar.", "test_steps": "1. Oyna > Arkadaşınla oyna. 2. Bir arkadaşı davet et. 3. Diğer telefonda Katıl'a dokun; maç 5 sn içinde açılmalı.", "build_ref": "build:228" } },
+    { "via": "claude_bridge", "schema_version": 1, "source_event_id": "birdie-231-decision-ipad", "type": "owner.decision_requested", "occurred_at": "T11:05", "from_actor_id": "lead_ada", "to_actor_id": "owner", "work_item_id": "wi_birdie_ipad", "evidence_ref": "pr:231", "metadata": { "question": "iPad'i bu sürüme alalım mı?", "recommendation": "iPhone ile çık; iPad için ek cihaz testi planla.", "impact": "iPad'i beklemek sürümü yaklaşık 2 gün geciktirir.", "pending_step": "Sürüm notu ve dış test grubuna gönderim", "basis": "PR #231 · QA notu", "options": [ { "id": "iphone", "label": "iPhone ile ilerle" }, { "id": "wait_ipad", "label": "iPad testini bekle" } ] } }
+  ]
+}
