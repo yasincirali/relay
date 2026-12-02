@@ -1,0 +1,75 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'screens/office_screen.dart';
+import 'screens/other_screens.dart';
+import 'theme.dart';
+
+void main() => runApp(const ProviderScope(child: RelayApp()));
+
+class RelayApp extends StatelessWidget {
+  const RelayApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'Relay',
+        debugShowCheckedModeBanner: false,
+        theme: relayTheme(),
+        home: const RelayShell(),
+      );
+}
+
+/// Testte MediaQuery dışarıdan verilir (genişlik, metin ölçeği, Hareketi Azalt).
+class RelayAppForTest extends StatelessWidget {
+  const RelayAppForTest({super.key, this.tab = 0});
+  final int tab;
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: relayTheme(),
+        home: RelayShell(initialTab: tab),
+      );
+}
+
+/// Alt menü: Ofis · Akış · İşler · Yayınlar (§03 Gezinme). Sabit; sekme durumu korunur.
+class RelayShell extends StatefulWidget {
+  const RelayShell({super.key, this.initialTab = 0});
+  final int initialTab;
+  @override
+  State<RelayShell> createState() => _RelayShellState();
+}
+
+class _RelayShellState extends State<RelayShell> {
+  late int _tab = widget.initialTab;
+  FeedFilter _filter = FeedFilter.all;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(index: _tab, children: [
+          OfficeScreen(
+            onOpenFeed: () => setState(() => _tab = 1),
+            onOpenDecision: () => setState(() {
+              _tab = 1;
+              _filter = FeedFilter.mine;
+            }),
+          ),
+          FeedScreen(filter: _filter, onFilter: (f) => setState(() => _filter = f)),
+          const WorksScreen(),
+          const ReleasesScreen(),
+        ]),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.apartment_outlined), selectedIcon: Icon(Icons.apartment_rounded), label: 'Ofis'),
+          NavigationDestination(icon: Icon(Icons.view_list_outlined), selectedIcon: Icon(Icons.view_list_rounded), label: 'Akış'),
+          NavigationDestination(icon: Icon(Icons.checklist_outlined), selectedIcon: Icon(Icons.checklist_rounded), label: 'İşler'),
+          NavigationDestination(icon: Icon(Icons.rocket_launch_outlined), selectedIcon: Icon(Icons.rocket_launch_rounded), label: 'Yayınlar'),
+        ],
+      ),
+    );
+  }
+}

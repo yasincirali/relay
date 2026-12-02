@@ -1,0 +1,273 @@
+{
+    "role": "owner",
+    "project": {
+        "id": "efe8b5b1-8459-4355-98c4-6b18a4586c09",
+        "name": "Birdie-Smash",
+        "slug": "birdie-smash-e5dc5e",
+        "sprint_label": "S12",
+        "last_verified_at": "2026-12-02T15:55:48.759872+00:00"
+    },
+    "high_water_seq": 18,
+    "cursor": "djE6ZWZlOGI1YjE4NDU5NDM1NTk4YzQ2YjE4YTQ1ODZjMDk6MTg",
+    "state": {
+        "prs": {
+            "pr:231": {
+                "state": "merged",
+                "head_sha": "a1b2c3d",
+                "merge_sha": "9f8e7d6",
+                "work_item_id": "wi_birdie_join"
+            }
+        },
+        "actors": {
+            "lead_ada": {
+                "state": "active",
+                "last_seq": 3,
+                "session_id": "sess_ada_01",
+                "last_signal_at": "2026-12-02T07:12:00+00:00"
+            },
+            "developer_efe": {
+                "state": "completed",
+                "last_seq": 8,
+                "session_id": "sess_efe_01",
+                "work_item_id": "wi_birdie_join",
+                "last_signal_at": "2026-12-02T07:40:00+00:00"
+            },
+            "reviewer_deniz": {
+                "state": "unknown",
+                "last_seq": 6,
+                "work_item_id": "wi_birdie_join",
+                "last_signal_at": "2026-12-02T07:34:00+00:00"
+            }
+        },
+        "releases": {
+            "9f8e7d6": {
+                "ci": "success",
+                "pr": "pr:231",
+                "sha": "9f8e7d6",
+                "apple": "valid",
+                "group": "ready",
+                "last_seq": 16,
+                "ci_run_id": "7001",
+                "group_name": "İç Test",
+                "build_number": "228",
+                "group_external": false,
+                "ready_for_test": true,
+                "marketing_version": "1.0.0"
+            }
+        },
+        "work_items": {
+            "wi_birdie_join": {
+                "holder": "reviewer_deniz",
+                "status": "review",
+                "last_seq": 9,
+                "reviewer": "reviewer_deniz",
+                "review_outcome": "approved"
+            }
+        },
+        "last_meaningful": {
+            "to": "owner",
+            "seq": 18,
+            "from": "lead_ada",
+            "type": "owner.decision_requested",
+            "occurred_at": "2026-12-02T08:05:00+00:00",
+            "evidence_ref": "pr:231",
+            "work_item_id": "wi_birdie_ipad"
+        },
+        "evidence_work_item": {
+            "pr:231": "wi_birdie_ipad"
+        }
+    },
+    "actors": [
+        {
+            "actor_key": "developer_efe",
+            "display_name": "Efe",
+            "role": "developer",
+            "desk": "dev",
+            "silhouette": "curly"
+        },
+        {
+            "actor_key": "lead_ada",
+            "display_name": "Ada",
+            "role": "lead",
+            "desk": "lead",
+            "silhouette": "bun"
+        },
+        {
+            "actor_key": "owner",
+            "display_name": "Sen",
+            "role": "owner",
+            "desk": "owner",
+            "silhouette": "cap"
+        },
+        {
+            "actor_key": "release_mert",
+            "display_name": "Mert",
+            "role": "release",
+            "desk": "release",
+            "silhouette": "beanie"
+        },
+        {
+            "actor_key": "reviewer_deniz",
+            "display_name": "Deniz",
+            "role": "reviewer",
+            "desk": "review",
+            "silhouette": "glasses"
+        }
+    ],
+    "work_items": [
+        {
+            "id": "wi_birdie_join",
+            "title": "Katıl düğmesi ve davet akışı",
+            "priority": 1,
+            "assignee": "developer_efe",
+            "size": "M",
+            "depends_on": [],
+            "status": "review",
+            "holder_actor_id": "reviewer_deniz",
+            "sprint_id": "17d22136-5315-44d1-ae70-cbdeec2cb913"
+        },
+        {
+            "id": "wi_birdie_invite_link",
+            "title": "Davet bağlantısı",
+            "priority": 2,
+            "assignee": "developer_efe",
+            "size": "S",
+            "depends_on": [],
+            "status": "accepted",
+            "holder_actor_id": null,
+            "sprint_id": "17d22136-5315-44d1-ae70-cbdeec2cb913"
+        },
+        {
+            "id": "wi_birdie_ipad",
+            "title": "iPad yerleşimi",
+            "priority": 2,
+            "assignee": null,
+            "size": "L",
+            "depends_on": [
+                "wi_birdie_join"
+            ],
+            "status": "blocked",
+            "holder_actor_id": null,
+            "sprint_id": "17d22136-5315-44d1-ae70-cbdeec2cb913"
+        },
+        {
+            "id": "wi_birdie_lobby",
+            "title": "Lobi ekranı sesleri",
+            "priority": 2,
+            "assignee": "lead_ada",
+            "size": "S",
+            "depends_on": [],
+            "status": "accepted",
+            "holder_actor_id": null,
+            "sprint_id": "17d22136-5315-44d1-ae70-cbdeec2cb913"
+        },
+        {
+            "id": "wi_birdie_presence",
+            "title": "Çevrimiçi göstergesi",
+            "priority": 3,
+            "assignee": null,
+            "size": "M",
+            "depends_on": [],
+            "status": "planned",
+            "holder_actor_id": null,
+            "sprint_id": "17d22136-5315-44d1-ae70-cbdeec2cb913"
+        },
+        {
+            "id": "wi_birdie_leaderboard",
+            "title": "Haftalık lider tablosu",
+            "priority": 4,
+            "assignee": null,
+            "size": null,
+            "depends_on": [],
+            "status": "backlog",
+            "holder_actor_id": null,
+            "sprint_id": null
+        }
+    ],
+    "sprint": {
+        "id": "17d22136-5315-44d1-ae70-cbdeec2cb913",
+        "label": "S12",
+        "goal": "Arkadaşınla oyna akışını TestFlight'a çıkar",
+        "starts_on": "2026-11-29",
+        "ends_on": "2026-12-09",
+        "planned": 5,
+        "scope_history": [
+            {
+                "changed_at": "2026-11-29T06:00:00+00:00",
+                "planned": 4,
+                "reason": "Sprint planı"
+            },
+            {
+                "changed_at": "2026-11-30T06:00:00+00:00",
+                "planned": 5,
+                "reason": "Davet bağlantısı eklendi"
+            }
+        ]
+    },
+    "decisions": [
+        {
+            "id": "89f83eb9-fd77-4ed1-880a-024bb68b4f4a",
+            "work_item_id": "wi_birdie_ipad",
+            "question": "iPad'i bu sürüme alalım mı?",
+            "recommendation": "iPhone ile çık; iPad için ek cihaz testi planla.",
+            "impact": "iPad'i beklemek sürümü yaklaşık 2 gün geciktirir.",
+            "pending_step": "Sürüm notu ve dış test grubuna gönderim",
+            "basis": "PR #231 · QA notu",
+            "options": [
+                {
+                    "id": "iphone",
+                    "label": "iPhone ile ilerle"
+                },
+                {
+                    "id": "wait_ipad",
+                    "label": "iPad testini bekle"
+                }
+            ],
+            "status": "open",
+            "version": 1,
+            "chosen_option": null,
+            "requested_seq": 18,
+            "recorded_at": null,
+            "forwarded_at": null,
+            "applied_at": null
+        }
+    ],
+    "demos": [
+        {
+            "id": "92e8bac2-b84a-4944-894a-14805f1cb163",
+            "work_item_id": "wi_birdie_join",
+            "what_changed": "Arkadaş davetinde Katıl düğmesi; davet reddedilince neden tek satırda yazar.",
+            "test_steps": "1. Oyna > Arkadaşınla oyna. 2. Bir arkadaşı davet et. 3. Diğer telefonda Katıl'a dokun; maç 5 sn içinde açılmalı.",
+            "build_ref": "build:228",
+            "pr_ref": "pr:231",
+            "status": "ready",
+            "version": 1
+        }
+    ],
+    "evidence": [
+        {
+            "ref": "pr:231",
+            "kind": "pr",
+            "label": "PR #231",
+            "url": null
+        },
+        {
+            "ref": "ci:7001",
+            "kind": "ci_run",
+            "label": "ios-testflight #412",
+            "url": null
+        },
+        {
+            "ref": "build:228",
+            "kind": "build",
+            "label": "1.0.0 (228)",
+            "url": null
+        },
+        {
+            "ref": "beta:ic-test",
+            "kind": "beta_group",
+            "label": "İç Test grubu",
+            "url": null
+        }
+    ]
+}
