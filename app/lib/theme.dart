@@ -52,6 +52,7 @@ ThemeData relayTheme() {
       onSurface: RC.text,
       onSurfaceVariant: RC.textMuted,
       outline: RC.inkLine,
+      outlineVariant: RC.inkLine,
       error: RC.danger,
     ),
     scaffoldBackgroundColor: RC.ink,
@@ -79,6 +80,18 @@ ThemeData relayTheme() {
     ),
     bottomSheetTheme: const BottomSheetThemeData(backgroundColor: RC.inkRaised, showDragHandle: true),
     cardTheme: const CardThemeData(color: RC.inkRaised, margin: EdgeInsets.zero, elevation: 0),
+    // Kapalı anahtar da mürekkep üstünde seçilir olmalı (varsayılan M3 kapalı başparmak zemine karışıyordu).
+    switchTheme: SwitchThemeData(
+      // Pasif anahtar soluk: açık görünüp dokunulmaz olmasın.
+      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? RC.ink : RC.textMuted),
+      trackColor: WidgetStateProperty.resolveWith((s) => !s.contains(WidgetState.selected)
+          ? RC.inkRaised
+          : s.contains(WidgetState.disabled) ? RC.mint.withValues(alpha: 0.35) : RC.mint),
+      trackOutlineColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected)
+          ? Colors.transparent
+          : s.contains(WidgetState.disabled) ? RC.inkLine : RC.textMuted),
+    ),
     dividerColor: RC.inkLine,
+    dividerTheme: const DividerThemeData(color: RC.inkLine, thickness: 1),
   );
 }

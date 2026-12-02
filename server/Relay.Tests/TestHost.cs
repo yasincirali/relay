@@ -20,6 +20,8 @@ public sealed class TestHost : IAsyncLifetime
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public NpgsqlDataSource Db => Factory.Services.GetRequiredService<NpgsqlDataSource>();
     public Projector Projector => Factory.Services.GetRequiredService<Projector>();
+    public FakeHandler PushFake { get; } = new();
+    public FakeHandler AppleFake { get; } = new();
     public IConfiguration Config => Factory.Services.GetRequiredService<IConfiguration>();
 
     public async Task InitializeAsync()
@@ -30,13 +32,27 @@ public sealed class TestHost : IAsyncLifetime
         Environment.SetEnvironmentVariable("Relay__MigrateOnStart", "false");
         Environment.SetEnvironmentVariable("Relay__Auth__JwtSecret", JwtSecret);
         Environment.SetEnvironmentVariable("Relay__GitHub__WebhookSecret", WebhookSecret);
+        var (vpub, vpriv) = Relay.Api.Notify.WebPush.GenerateVapidKeys();
+        Environment.SetEnvironmentVariable("Relay__Push__VapidPublicKey", vpub);
+        Environment.SetEnvironmentVariable("Relay__Push__VapidPrivateKey", vpriv);
+        Environment.SetEnvironmentVariable("Relay__Push__Subject", "mailto:test@example.com");
+        using (var asc = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+            Environment.SetEnvironmentVariable("Relay__Apple__PrivateKey", asc.ExportPkcs8PrivateKeyPem());
+        Environment.SetEnvironmentVariable("Relay__Apple__KeyId", "TESTKEY");
+        Environment.SetEnvironmentVariable("Relay__Apple__IssuerId", "test-issuer");
+        Environment.SetEnvironmentVariable("Relay__Apple__BaseUrl", "https://asc.test");
         await using (var raw = NpgsqlDataSource.Create(cs))
         {
             await using var cmd = raw.CreateCommand("drop schema public cascade; create schema public;");
             await cmd.ExecuteNonQueryAsync();
             await Migrations.RunAsync(raw, Migrations.FindDir());
         }
-        Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseEnvironment("Testing"));
+        Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseEnvironment("Testing").ConfigureServices(services =>
+        {
+            // Dış servisler (push servisi, App Store Connect) testte sahte; ağ yok.
+            services.AddHttpClient("push").ConfigurePrimaryHttpMessageHandler(() => PushFake);
+            services.AddHttpClient("apple").ConfigurePrimaryHttpMessageHandler(() => AppleFake);
+        }));
         _ = Factory.Server;
     }
 
@@ -73,6 +89,19 @@ public sealed class TestHost : IAsyncLifetime
 
     public static string Sign(string body) =>
         "sha256=" + Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(WebhookSecret), Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+}
+
+public sealed class FakeHandler : HttpMessageHandler
+{
+    public Func<HttpRequestMessage, HttpResponseMessage> Respond { get; set; } = _ => new HttpResponseMessage(System.Net.HttpStatusCode.Created);
+    public List<(HttpRequestMessage Req, byte[] Body)> Requests { get; } = new();
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var body = request.Content is null ? Array.Empty<byte>() : await request.Content.ReadAsByteArrayAsync(ct);
+        lock (Requests) Requests.Add((request, body));
+        return Respond(request);
+    }
 }
 
 [CollectionDefinition("db")]

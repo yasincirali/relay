@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
@@ -62,13 +61,8 @@ class ApiSource implements RelaySource {
 
   @override
   Stream<int> signals() async* {
-    // Web'de http akışı tamponlanır; SSE yerine yoklama yedeği (§05 "polling yedeği").
-    if (kIsWeb) {
-      while (true) {
-        await Future<void>.delayed(const Duration(seconds: 10));
-        yield -1;
-      }
-    }
+    // Web'de de gerçek akış: package:http'nin BrowserClient'ı fetch + ReadableStream kullanır, Authorization
+    // başlığı gider (EventSource başlık taşıyamaz). Kopunca 3 sn sonra yeniden; açılış/resume zaten uzlaştırır.
     while (true) {
       try {
         final req = http.Request('GET', _u('/v1/projects/$projectId/stream'))
@@ -147,4 +141,63 @@ class DemoSource implements RelaySource {
 
   @override
   Future<void> putPlayback(String deviceId, int synced, int viewed) async {}
+}
+
+/// Hesap düzeyi uçlar: proje listesi, bildirim tercihi, kaynaklar ve yeniden işleme (P2/P3).
+/// Örnek veri modunda yoktur; menü bunu "bağlı değil" olarak gösterir.
+class RelayApi {
+  RelayApi(this.baseUrl, this.token, {http.Client? client}) : _http = client ?? http.Client();
+  final String baseUrl, token;
+  final http.Client _http;
+
+  Map<String, String> get _h => {'Authorization': 'Bearer $token', 'Accept': 'application/json', 'Content-Type': 'application/json'};
+  Uri _u(String path, [Map<String, String>? q]) => Uri.parse('$baseUrl$path').replace(queryParameters: q);
+
+  Future<Json> _send(String method, String path, {Map<String, String>? q, Object? body}) async {
+    final req = http.Request(method, _u(path, q))..headers.addAll(_h);
+    if (body != null) req.body = jsonEncode(body);
+    final r = await http.Response.fromStream(await _http.send(req)).timeout(const Duration(seconds: 10));
+    if (r.statusCode < 200 || r.statusCode >= 300) throw RelayHttpError(r.statusCode);
+    return r.bodyBytes.isEmpty ? <String, dynamic>{} : jsonDecode(utf8.decode(r.bodyBytes)) as Json;
+  }
+
+  Future<List<ProjectSummary>> projects() async =>
+      [for (final p in (await _send('GET', '/v1/me/projects'))['projects'] as List) ProjectSummary(p)];
+
+  /// Web Push açık mı ve VAPID açık anahtarı. Anahtarsız sunucuda bildirim satırı "kapalı" görünür.
+  Future<String?> vapidKey() async {
+    final j = await _send('GET', '/v1/push/config');
+    return j['web_push'] == true ? j['vapid_public_key'] : null;
+  }
+
+  Future<NotificationPrefs> prefs(String project, String device) async =>
+      NotificationPrefs.fromJson(await _send('GET', '/v1/me/projects/$project/notifications', q: {'device_id': device}));
+
+  Future<void> putPrefs(String project, String device, String platform, NotificationPrefs p, {Json? subscription, String? timeZone}) =>
+      _send('PUT', '/v1/me/projects/$project/notifications', body: {
+        'device_id': device,
+        'platform': platform,
+        'enabled': p.enabled,
+        'decisions': p.decisions,
+        'demos': p.demos,
+        'failures': p.failures,
+        'quiet_start': p.quietStart,
+        'quiet_end': p.quietEnd,
+        'hide_details': p.hideDetails,
+        'time_zone': ?timeZone,
+        'subscription': ?subscription,
+      });
+
+  Future<(List<SourceInfo>, bool)> sources(String project) async {
+    final j = await _send('GET', '/v1/projects/$project/sources');
+    return ([for (final s in j['sources'] as List) SourceInfo(s)], j['can_manage'] == true);
+  }
+
+  Future<void> revokeSource(String project, String integration) =>
+      _send('POST', '/v1/projects/$project/sources/$integration/revoke');
+
+  Future<DeadLetters> deadLetters(String project) async => DeadLetters(await _send('GET', '/v1/projects/$project/dead-letters'));
+
+  Future<int> requeue(String project) async =>
+      ((await _send('POST', '/v1/projects/$project/dead-letters/requeue'))['requeued'] as num).toInt();
 }

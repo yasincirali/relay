@@ -33,7 +33,8 @@ public static class Admin
                 await Migrations.RunAsync(db, Migrations.FindDir());
                 var tokens = await CreateProjectAsync(db, owner, "Murphysoft", name, Slug(name), Arg("--sprint"),
                     Arg("--github-installation") ?? throw new ArgumentException("--github-installation"),
-                    Arg("--repo-id") ?? throw new ArgumentException("--repo-id"), Arg("--apple-app-id"));
+                    Arg("--repo-id") ?? throw new ArgumentException("--repo-id"), Arg("--apple-app-id"),
+                    Arg("--workspace") is { } wsArg ? Guid.Parse(wsArg) : null);
                 Console.WriteLine($"project_id={tokens.ProjectId}");
                 Console.WriteLine($"RELAY_BRIDGE_TOKEN={tokens.Bridge}   # Claude Code köprüsü (ortam secret'ı)");
                 Console.WriteLine($"RELAY_CI_TOKEN={tokens.Ci}   # GitHub Actions secret'ı");
@@ -50,6 +51,68 @@ public static class Admin
                 return 0;
             }
 
+            case "vapid-keys":
+            {
+                // Web Push için bir kez üretilir; özel anahtar yalnız sunucu ortamına girer, repoya yazılmaz.
+                var (pub, priv) = Notify.WebPush.GenerateVapidKeys();
+                Console.WriteLine($"Relay__Push__VapidPublicKey={pub}");
+                Console.WriteLine($"Relay__Push__VapidPrivateKey={priv}   # gizli");
+                return 0;
+            }
+
+            case "add-source":
+            {
+                // P3 ikinci kaynak: aynı projeye ek köprü (ör. codex_link). Token bir kez gösterilir.
+                var project = Guid.Parse(Arg("--project") ?? throw new ArgumentException("--project"));
+                var kind = Arg("--kind") ?? throw new ArgumentException("--kind claude_bridge|ci_manifest|codex_link");
+                var token = await AddSourceAsync(db, project, kind, Arg("--name") ?? kind);
+                Console.WriteLine($"RELAY_{kind.ToUpperInvariant()}_TOKEN={token}");
+                return 0;
+            }
+
+            case "revoke-source":
+            {
+                await using var conn = await db.OpenConnectionAsync();
+                await using var cmd = new NpgsqlCommand("""
+                    with i as (update integrations set status = 'revoked', revoked_at = coalesce(revoked_at, now()) where id = @i returning id)
+                    update project_sources set status = 'removed' where integration_id in (select id from i)
+                    """, conn);
+                cmd.Parameters.AddWithValue("i", Guid.Parse(Arg("--integration") ?? throw new ArgumentException("--integration")));
+                await cmd.ExecuteNonQueryAsync();
+                Console.WriteLine("kaynak iptal edildi; yeni ingest reddedilir");
+                return 0;
+            }
+
+            case "remove-member":
+            {
+                await using var conn = await db.OpenConnectionAsync();
+                await using var cmd = new NpgsqlCommand("delete from memberships where workspace_id = @w and user_id = @u", conn);
+                cmd.Parameters.AddWithValue("w", Guid.Parse(Arg("--workspace") ?? throw new ArgumentException("--workspace")));
+                cmd.Parameters.AddWithValue("u", Guid.Parse(Arg("--user") ?? throw new ArgumentException("--user")));
+                Console.WriteLine(await cmd.ExecuteNonQueryAsync() == 1 ? "üyelik kaldırıldı" : "üyelik yok");
+                return 0;
+            }
+
+            case "requeue-dead":
+            {
+                await using var conn = await db.OpenConnectionAsync();
+                var n = await Api.Ops.RequeueDeadAsync(conn, Arg("--project") is { } pr ? Guid.Parse(pr) : null);
+                Console.WriteLine($"{n} kayıt yeniden kuyrukta");
+                return 0;
+            }
+
+            case "set-apple":
+            {
+                await using var conn = await db.OpenConnectionAsync();
+                await using var cmd = new NpgsqlCommand("update projects set apple_app_id = @a, apple_beta_group_id = @g where id = @p", conn);
+                cmd.Parameters.AddWithValue("p", Guid.Parse(Arg("--project") ?? throw new ArgumentException("--project")));
+                cmd.Parameters.AddWithValue("a", Arg("--app-id") ?? throw new ArgumentException("--app-id"));
+                cmd.Parameters.AddWithValue("g", Arg("--beta-group-id") ?? throw new ArgumentException("--beta-group-id"));
+                await cmd.ExecuteNonQueryAsync();
+                Console.WriteLine("Apple uygulama ve beta grubu bağlandı");
+                return 0;
+            }
+
             case "dev-token":
             {
                 if (cfg["ASPNETCORE_ENVIRONMENT"] is not ("Development" or null) && cfg["DOTNET_ENVIRONMENT"] != "Development")
@@ -58,7 +121,7 @@ public static class Admin
                 return 0;
             }
         }
-        Console.Error.WriteLine("komutlar: migrate | bootstrap | seed-demo | dev-token");
+        Console.Error.WriteLine("komutlar: migrate | bootstrap | add-source | revoke-source | remove-member | requeue-dead | set-apple | vapid-keys | seed-demo | dev-token");
         return 2;
     }
 
@@ -78,7 +141,7 @@ public static class Admin
         Guid GithubIntegration, Guid BridgeIntegration, Guid CiIntegration);
 
     public static async Task<CreatedProject> CreateProjectAsync(NpgsqlDataSource db, Guid owner, string workspace, string project,
-        string slug, string? sprintLabel, string githubInstallation, string repoId, string? appleAppId)
+        string slug, string? sprintLabel, string githubInstallation, string repoId, string? appleAppId, Guid? workspaceId = null)
     {
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
@@ -88,10 +151,19 @@ public static class Admin
             foreach (var (k, v) in ps) cmd.Parameters.AddWithValue(k, v ?? DBNull.Value);
             return (Guid)(await cmd.ExecuteScalarAsync())!;
         }
-        var ws = await Scalar("insert into workspaces(name) values (@n) returning id", ("n", workspace));
-        await Scalar("insert into memberships(workspace_id, user_id, role) values (@w, @u, 'owner') returning workspace_id", ("w", ws), ("u", owner));
-        var p = await Scalar("insert into projects(workspace_id, name, slug, sprint_label) values (@w, @n, @s, @l) returning id",
-            ("w", ws), ("n", project), ("s", slug), ("l", sprintLabel));
+        Guid ws;
+        if (workspaceId is { } existing)
+        {
+            // P3 ikinci proje aynı çalışma alanına; yalnız oranın sahibi ekleyebilir.
+            ws = await Scalar("select workspace_id from memberships where workspace_id = @w and user_id = @u and role = 'owner'", ("w", existing), ("u", owner));
+        }
+        else
+        {
+            ws = await Scalar("insert into workspaces(name) values (@n) returning id", ("n", workspace));
+            await Scalar("insert into memberships(workspace_id, user_id, role) values (@w, @u, 'owner') returning workspace_id", ("w", ws), ("u", owner));
+        }
+        var p = await Scalar("insert into projects(workspace_id, name, slug, sprint_label, apple_app_id) values (@w, @n, @s, @l, @a) returning id",
+            ("w", ws), ("n", project), ("s", slug), ("l", sprintLabel), ("a", appleAppId));
         var gh = await Scalar("insert into integrations(workspace_id, kind, external_id) values (@w, 'github', @x) returning id", ("w", ws), ("x", githubInstallation));
         await Scalar("insert into project_sources(workspace_id, project_id, integration_id, source_ref) values (@w, @p, @i, @r) returning id",
             ("w", ws), ("p", p), ("i", gh), ("r", repoId));
@@ -107,6 +179,28 @@ public static class Admin
             ("w", ws), ("p", p), ("i", ciI), ("r", appleAppId ?? $"{slug}-ci"));
         await tx.CommitAsync();
         return new CreatedProject(ws, p, bridge, ci, gh, bi, ciI);
+    }
+
+    public static async Task<string> AddSourceAsync(NpgsqlDataSource db, Guid project, string kind, string name)
+    {
+        if (kind is not ("claude_bridge" or "ci_manifest" or "codex_link")) throw new ArgumentException("kind");
+        await using var conn = await db.OpenConnectionAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+        var token = Ingest.Bridge.NewToken();
+        await using var cmd = new NpgsqlCommand("""
+            with p as (select workspace_id from projects where id = @p),
+            i as (insert into integrations(workspace_id, kind, external_id, token_hash)
+                  select workspace_id, @k, @n, @h from p returning id, workspace_id)
+            insert into project_sources(workspace_id, project_id, integration_id, source_ref)
+            select workspace_id, @p, id, @n from i returning id
+            """, conn, tx);
+        cmd.Parameters.AddWithValue("p", project);
+        cmd.Parameters.AddWithValue("k", kind);
+        cmd.Parameters.AddWithValue("n", name);
+        cmd.Parameters.AddWithValue("h", Ingest.Bridge.Hash(token));
+        if (await cmd.ExecuteScalarAsync() is null) throw new ArgumentException("proje yok");
+        await tx.CommitAsync();
+        return token;
     }
 
     /// <summary>Fixture'ı gerçek ingest yolundan geçirir (EventAppender + Projector); demo ile üretim aynı kodu koşar.</summary>

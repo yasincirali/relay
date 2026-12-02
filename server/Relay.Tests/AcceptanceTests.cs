@@ -9,7 +9,7 @@ namespace Relay.Tests;
 
 /// <summary>Şartname Ek A "Kabul örnekleri" ve P0/P2 maddeleri, otomatik fixture olarak.</summary>
 [Collection("db")]
-public sealed class AcceptanceTests(TestHost h)
+public sealed partial class AcceptanceTests(TestHost h)
 {
     static string PrOpened(string repoId, string inst, int number = 231, string sha = "a1b2c3d") => new JsonObject
     {

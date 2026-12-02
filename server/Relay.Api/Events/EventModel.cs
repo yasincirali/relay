@@ -54,6 +54,12 @@ public static class EventTypes
         "build.uploaded", "build.processing", "beta.group_ready",
     };
 
+    // Codex MVP: oturum linki + PR eşlemesi (§06). CLI listesinden danışma/devir çıkarılmaz, o yüzden yalnız oturum.
+    public static readonly HashSet<string> CodexLink = new(StringComparer.Ordinal)
+    {
+        "session.started", "session.ended",
+    };
+
     // Ofiste hareket üreten anlamlı olaylar (§04). Yaşam döngüsü olayları listede kalır,
     // tek başına yürüyüş/devir çizmez.
     public static readonly HashSet<string> Meaningful = new(StringComparer.Ordinal)

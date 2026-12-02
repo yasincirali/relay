@@ -165,6 +165,8 @@ class ReleaseChain {
   String? get version => json['marketing_version'];
   String? get ciRunId => json['ci_run_id'];
   bool get readyForTest => json['ready_for_test'] == true;
+  /// Apple durumu Relay'in kendi App Store Connect okumasından mı (true), CI beyanından mı (false).
+  bool get appleVerified => json['apple_verified'] == true;
   int get lastSeq => json['last_seq'] ?? 0;
 }
 
@@ -339,4 +341,79 @@ class Snapshot {
       raw: j,
     );
   }
+}
+
+/// /v1/me/projects satırı.
+class ProjectSummary {
+  ProjectSummary(this.json);
+  final Json json;
+  String get id => json['id'].toString();
+  String get name => json['name'] ?? '';
+  String? get sprintLabel => json['sprint_label'];
+  String get role => json['role'] ?? 'viewer';
+  int get openDecisions => (json['open_decisions'] as num?)?.toInt() ?? 0;
+  DateTime? get lastVerifiedAt => DateTime.tryParse(json['last_verified_at']?.toString() ?? '')?.toLocal();
+}
+
+/// Projeye bağlı veri kaynağı (GitHub, Claude köprüsü, CI manifesti, Codex, Apple, Relay).
+class SourceInfo {
+  SourceInfo(this.json);
+  final Json json;
+  String get id => json['id'];
+  String get kind => json['kind'];
+  String get name => json['name'] ?? '';
+  bool get active => json['status'] == 'active';
+  bool get revocable => json['revocable'] == true && active;
+  DateTime? get lastEventAt => DateTime.tryParse(json['last_event_at'] ?? '')?.toLocal();
+}
+
+class NotificationPrefs {
+  const NotificationPrefs({
+    this.enabled = false,
+    this.decisions = true,
+    this.demos = true,
+    this.failures = false,
+    this.quietStart,
+    this.quietEnd,
+    this.hideDetails = true,
+    this.subscribed = false,
+    this.lastError,
+  });
+  factory NotificationPrefs.fromJson(Json j) => NotificationPrefs(
+        enabled: j['enabled'] == true,
+        decisions: j['decisions'] != false,
+        demos: j['demos'] != false,
+        failures: j['failures'] == true,
+        quietStart: j['quiet_start'],
+        quietEnd: j['quiet_end'],
+        hideDetails: j['hide_details'] != false,
+        subscribed: j['subscribed'] == true,
+        lastError: j['last_error'],
+      );
+  final bool enabled, decisions, demos, failures, hideDetails, subscribed;
+  final String? quietStart, quietEnd, lastError;
+
+  NotificationPrefs copyWith({bool? enabled, bool? decisions, bool? demos, bool? failures, bool? hideDetails,
+          Object? quietStart = _same, Object? quietEnd = _same, bool? subscribed}) =>
+      NotificationPrefs(
+        enabled: enabled ?? this.enabled,
+        decisions: decisions ?? this.decisions,
+        demos: demos ?? this.demos,
+        failures: failures ?? this.failures,
+        hideDetails: hideDetails ?? this.hideDetails,
+        quietStart: identical(quietStart, _same) ? this.quietStart : quietStart as String?,
+        quietEnd: identical(quietEnd, _same) ? this.quietEnd : quietEnd as String?,
+        subscribed: subscribed ?? this.subscribed,
+        lastError: lastError,
+      );
+}
+
+const _same = Object();
+
+class DeadLetters {
+  DeadLetters(this.json);
+  final Json json;
+  int get dead => (json['dead'] as num?)?.toInt() ?? 0;
+  String? get lastError => json['last_error'];
+  int? get oldestPendingSeconds => (json['oldest_pending_seconds'] as num?)?.toInt();
 }

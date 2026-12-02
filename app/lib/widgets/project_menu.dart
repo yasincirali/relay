@@ -1,0 +1,387 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../data/connection.dart';
+import '../data/models.dart';
+import '../data/push.dart';
+import '../labels.dart';
+import '../screens/connect_screen.dart';
+import '../theme.dart';
+
+/// Proje başlığına dokununca açılan menü: proje değiştir, bildirimler, kaynaklar, bağlantı (ProjectSwitcher, Ek A).
+void showProjectMenu(BuildContext context) =>
+    showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const _ProjectMenu());
+
+class _ProjectMenu extends ConsumerWidget {
+  const _ProjectMenu();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ref.watch(connectionProvider);
+    final api = ref.watch(apiProvider);
+    final t = Theme.of(context).textTheme;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        child: ListView(shrinkWrap: true, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(RS.lg, 0, RS.lg, RS.sm),
+            child: Text('Projeler', style: t.titleMedium?.copyWith(color: RC.text)),
+          ),
+          if (api == null)
+            const ListTile(
+              leading: Icon(Icons.science_outlined, color: RC.lavender),
+              title: Text('Örnek proje'),
+              subtitle: Text('Sunucuya bağlanınca üye olduğun projeler burada listelenir'),
+            )
+          else
+            FutureBuilder<List<ProjectSummary>>(
+              future: api.projects(),
+              builder: (context, snap) {
+                if (snap.hasError) return const ListTile(leading: Icon(Icons.cloud_off_rounded, color: RC.amber), title: Text('Projeler alınamadı'));
+                if (!snap.hasData) return const LinearProgressIndicator();
+                return Column(children: [
+                  for (final p in snap.data!)
+                    ProjectTile(project: p, selected: p.id == c?.projectId, onSelected: () => Navigator.of(context).pop()),
+                ]);
+              },
+            ),
+          const Divider(),
+          ListTile(
+            minTileHeight: RS.minTouch,
+            leading: const Icon(Icons.notifications_outlined),
+            title: const Text('Bildirimler'),
+            subtitle: const Text('Karar ve demo; isteğe bağlı CI hatası'),
+            enabled: api != null && c?.projectId != null,
+            onTap: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const NotificationSheet()),
+          ),
+          ListTile(
+            minTileHeight: RS.minTouch,
+            leading: const Icon(Icons.hub_outlined),
+            title: const Text('Kaynaklar ve aktarım'),
+            subtitle: const Text('Bağlı kaynaklar, iptal, başarısız aktarım'),
+            enabled: api != null && c?.projectId != null,
+            onTap: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const SourcesSheet()),
+          ),
+          ListTile(
+            minTileHeight: RS.minTouch,
+            leading: Icon(api == null ? Icons.login_rounded : Icons.logout_rounded),
+            title: Text(api == null ? 'Sunucuya bağlan' : 'Bağlantıyı kes'),
+            onTap: () {
+              Navigator.of(context).pop();
+              ref.read(connectionProvider.notifier).set(null);
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Opt-in bildirim (§08). İzin yalnız anahtar açılınca istenir; varsayılan karar + demo, kilit ekranında detay gizli.
+class NotificationSheet extends ConsumerStatefulWidget {
+  const NotificationSheet({super.key});
+  @override
+  ConsumerState<NotificationSheet> createState() => _NotificationSheetState();
+}
+
+class _NotificationSheetState extends ConsumerState<NotificationSheet> {
+  NotificationPrefs? _p;
+  String? _vapid, _error, _device;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final api = ref.read(apiProvider)!;
+    final project = ref.read(connectionProvider)!.projectId!;
+    try {
+      _device = (await SharedPreferences.getInstance()).getString('relay.device') ?? 'device';
+      final r = await Future.wait([api.prefs(project, _device!), api.vapidKey()]);
+      if (mounted) {
+        setState(() {
+          _p = r[0] as NotificationPrefs;
+          _vapid = r[1] as String?;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Bildirim ayarı alınamadı.');
+    }
+  }
+
+  Future<void> _save(NotificationPrefs next, {bool subscribe = false}) async {
+    final api = ref.read(apiProvider)!;
+    final project = ref.read(connectionProvider)!.projectId!;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      Map<String, dynamic>? sub;
+      if (subscribe) {
+        try {
+          sub = await subscribePush(_vapid!);
+        } on PushDenied {
+          rethrow;
+        } catch (_) {
+          // Tarayıcı aboneliği açamadı (ör. gizli pencere); sunucu sorunu değil, öyle söylenir.
+          setState(() => _error = 'Bu tarayıcı bildirim aboneliği açamadı. Gizli pencerede çalışmaz; normal pencerede ya da Ana Ekran uygulamasında dene.');
+          return;
+        }
+      }
+      await api.putPrefs(project, _device!, pushPlatform, next, subscription: sub);
+      if (subscribe) HapticFeedback.selectionClick();
+      setState(() => _p = next.copyWith(subscribed: _p!.subscribed || sub != null));
+    } on PushDenied {
+      setState(() => _error = 'Tarayıcı bildirim iznini reddetti. İzni tarayıcı ayarından açabilirsin.');
+    } catch (_) {
+      setState(() => _error = 'Kaydedilemedi. Bağlantını kontrol et.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _quiet() async {
+    final p = _p!;
+    if (p.quietStart != null) {
+      await _save(p.copyWith(quietStart: null, quietEnd: null));
+      return;
+    }
+    final start = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 22, minute: 0), helpText: 'Sessiz saat başlangıcı');
+    if (start == null || !mounted) return;
+    final end = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 8, minute: 0), helpText: 'Sessiz saat bitişi');
+    if (end == null) return;
+    String f(TimeOfDay x) => '${x.hour.toString().padLeft(2, '0')}:${x.minute.toString().padLeft(2, '0')}';
+    await _save(p.copyWith(quietStart: f(start), quietEnd: f(end)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final p = _p;
+    final support = pushSupport();
+    final canPush = _vapid != null && support == PushSupport.supported;
+    final reason = _vapid == null
+        ? 'Sunucuda web bildirimi henüz açık değil.'
+        : switch (support) {
+            PushSupport.supported => null,
+            PushSupport.needsHomeScreen => 'iPhone\'da bildirim için önce Paylaş > Ana Ekrana Ekle ile Relay\'i ekle, oradan aç.',
+            PushSupport.unsupported => 'Bu cihazda bildirim şimdilik web uygulamasından gelir. Yerel uygulama bildirimi Apple anahtarından sonra.',
+          };
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(RS.lg, 0, RS.lg, RS.lg),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Bildirimler', style: t.titleMedium?.copyWith(color: RC.text)),
+          const SizedBox(height: RS.xs),
+          Text('Bildirim yalnız kartı açar; hiçbir şeyi kendiliğinden onaylamaz.', style: t.bodySmall?.copyWith(color: RC.textMuted)),
+          const SizedBox(height: RS.md),
+          if (p == null && _error == null) const LinearProgressIndicator(),
+          if (p != null) ...[
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Bu cihazda bildirim'),
+              subtitle: Text(reason ?? (p.enabled ? 'Açık' : 'Kapalı')),
+              value: p.enabled,
+              onChanged: _busy || (!p.enabled && !canPush)
+                  ? null
+                  : (v) => _save(p.copyWith(enabled: v), subscribe: v && !p.subscribed),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Karar bekleyince'),
+              value: p.decisions,
+              onChanged: _busy || !p.enabled ? null : (v) => _save(p.copyWith(decisions: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Demo hazır olunca'),
+              value: p.demos,
+              onChanged: _busy || !p.enabled ? null : (v) => _save(p.copyWith(demos: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('CI hatasında'),
+              subtitle: const Text('İsteğe bağlı'),
+              value: p.failures,
+              onChanged: _busy || !p.enabled ? null : (v) => _save(p.copyWith(failures: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Kilit ekranında ayrıntıyı gizle'),
+              subtitle: const Text('Proje adı ve karar metni görünmez'),
+              value: p.hideDetails,
+              onChanged: _busy || !p.enabled ? null : (v) => _save(p.copyWith(hideDetails: v)),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              minTileHeight: RS.minTouch,
+              leading: const Icon(Icons.bedtime_outlined),
+              title: const Text('Sessiz saatler'),
+              subtitle: Text(p.quietStart == null ? 'Kapalı' : '${p.quietStart} – ${p.quietEnd} arası gönderilmez'),
+              trailing: Text(p.quietStart == null ? 'Ayarla' : 'Kaldır',
+                  style: t.labelLarge?.copyWith(color: !_busy && p.enabled ? RC.mint : RC.textMuted)),
+              enabled: !_busy && p.enabled,
+              onTap: _quiet,
+            ),
+          ],
+          if (_error != null)
+            Semantics(
+              liveRegion: true,
+              child: Row(children: [
+                const Icon(Icons.error_outline_rounded, color: RC.danger, size: 20),
+                const SizedBox(width: RS.sm),
+                Expanded(child: Text(_error!, style: t.bodyMedium?.copyWith(color: RC.danger))),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// P3: bağlı kaynaklar, iptal (geri alınmaz, onay ister) ve başarısız aktarımı yeniden işleme.
+class SourcesSheet extends ConsumerStatefulWidget {
+  const SourcesSheet({super.key});
+  @override
+  ConsumerState<SourcesSheet> createState() => _SourcesSheetState();
+}
+
+class _SourcesSheetState extends ConsumerState<SourcesSheet> {
+  List<SourceInfo>? _sources;
+  bool _canManage = false;
+  DeadLetters? _dead;
+  String? _msg;
+
+  String get _project => ref.read(connectionProvider)!.projectId!;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final api = ref.read(apiProvider)!;
+    try {
+      final (list, manage) = await api.sources(_project);
+      final dead = await api.deadLetters(_project);
+      if (mounted) {
+        setState(() {
+          _sources = list;
+          _canManage = manage;
+          _dead = dead;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _msg = 'Kaynaklar alınamadı.');
+    }
+  }
+
+  static String _kind(String k) => switch (k) {
+        'github' => 'GitHub',
+        'claude_bridge' => 'Claude köprüsü',
+        'ci_manifest' => 'CI manifesti',
+        'codex_link' => 'Codex bağlantısı',
+        'apple' => 'App Store Connect',
+        'relay' => 'Relay (karar ve demo kaydı)',
+        _ => k,
+      };
+
+  static IconData _icon(String k) => switch (k) {
+        'github' => Icons.merge_type_rounded,
+        'claude_bridge' || 'codex_link' => Icons.smart_toy_outlined,
+        'ci_manifest' => Icons.precision_manufacturing_outlined,
+        'apple' => Icons.verified_outlined,
+        _ => Icons.hub_outlined,
+      };
+
+  Future<void> _revoke(SourceInfo s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('${_kind(s.kind)} iptal edilsin mi?'),
+        content: const Text('Bu kaynaktan yeni olay alınmaz. Geçmiş olaylar kalır. Geri almak için yeni token ya da kurulum gerekir.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Vazgeç')),
+          TextButton(
+            onPressed: () => Navigator.pop(c, true),
+            style: TextButton.styleFrom(foregroundColor: RC.danger),
+            child: const Text('İptal et'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(apiProvider)!.revokeSource(_project, s.id);
+      setState(() => _msg = '${_kind(s.kind)} iptal edildi.');
+      await _load();
+    } catch (_) {
+      setState(() => _msg = 'İptal edilemedi.');
+    }
+  }
+
+  Future<void> _requeue() async {
+    try {
+      final n = await ref.read(apiProvider)!.requeue(_project);
+      setState(() => _msg = '$n aktarım yeniden kuyrukta.');
+      await _load();
+    } catch (_) {
+      setState(() => _msg = 'Yeniden işlenemedi.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final now = DateTime.now();
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(RS.lg, 0, RS.lg, RS.lg),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Kaynaklar ve aktarım', style: t.titleMedium?.copyWith(color: RC.text)),
+          const SizedBox(height: RS.md),
+          if (_sources == null && _msg == null) const LinearProgressIndicator(),
+          for (final s in _sources ?? <SourceInfo>[])
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              minTileHeight: RS.minTouch,
+              leading: Icon(_icon(s.kind), color: s.active ? RC.text : RC.textMuted),
+              title: Text(_kind(s.kind)),
+              subtitle: Text([
+                s.active ? 'Etkin' : 'İptal edildi',
+                'son olay ${ago(s.lastEventAt, now)}',
+              ].join(' · ')),
+              trailing: s.revocable && _canManage
+                  ? TextButton(
+                      onPressed: () => _revoke(s),
+                      style: TextButton.styleFrom(foregroundColor: RC.danger),
+                      child: Text('İptal et', semanticsLabel: '${_kind(s.kind)} kaynağını iptal et'),
+                    )
+                  : (s.active ? null : const Icon(Icons.block_rounded, color: RC.textMuted)),
+            ),
+          if (_dead != null) ...[
+            const Divider(),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(_dead!.dead > 0 ? Icons.report_gmailerrorred_rounded : Icons.check_circle_outline_rounded,
+                  color: _dead!.dead > 0 ? RC.amber : RC.mint),
+              title: Text(_dead!.dead > 0 ? '${_dead!.dead} başarısız aktarım' : 'Başarısız aktarım yok'),
+              subtitle: _dead!.dead > 0 && _dead!.lastError != null ? Text('Son hata: ${_dead!.lastError}') : null,
+              trailing: _dead!.dead > 0 && _canManage ? TextButton(onPressed: _requeue, child: const Text('Yeniden işle')) : null,
+            ),
+          ],
+          if (_msg != null)
+            Semantics(liveRegion: true, child: Text(_msg!, style: t.bodyMedium?.copyWith(color: RC.textMuted))),
+        ]),
+      ),
+    );
+  }
+}

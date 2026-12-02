@@ -64,6 +64,10 @@ public sealed class ReleaseChain
     public string? GroupName { get; set; }
     public bool GroupExternal { get; set; }
     public string? BetaReview { get; set; }
+    public string? AppleAppId { get; set; }
+    /// <summary>Apple durumu Relay'in kendi App Store Connect okumasından mı geldi (true), yoksa CI
+    /// manifestinin beyanı mı (false). Beyan da zinciri ilerletir ama ekranda ayrı etiketlenir (§06).</summary>
+    public bool AppleVerified { get; set; }
     public long LastSeq { get; set; }
 
     /// <summary>"Teste hazır" yalnız CI başarılı + Apple geçerli + grup ilişkisi doğrulanmışsa.
@@ -205,6 +209,7 @@ public static class Reducer
                     var ch = Chain(bu);
                     ch.BuildNumber = M("build_number");
                     ch.MarketingVersion = M("marketing_version");
+                    ch.AppleAppId ??= M("apple_app_id");
                     if (ch.Apple == "none") ch.Apple = "uploaded";
                 }
                 break;
@@ -214,6 +219,9 @@ public static class Reducer
                 {
                     var ch = Chain(bp);
                     ch.BuildNumber ??= M("build_number");
+                    ch.MarketingVersion ??= M("marketing_version");
+                    ch.AppleAppId ??= M("apple_app_id");
+                    ch.AppleVerified = M("verified_by") == "apple_api";
                     ch.Apple = M("processing_state") switch
                     {
                         "VALID" => "valid",

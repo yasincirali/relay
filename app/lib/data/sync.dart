@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'connection.dart';
 import 'models.dart';
 import 'source.dart';
 
@@ -62,12 +63,12 @@ class RelayState {
 const _keep = Object();
 
 final sourceProvider = Provider<RelaySource>((ref) {
-  // --dart-define ile bağlanır; değer yoksa örnek veriyle açılır. Anahtar koda gömülmez.
-  const url = String.fromEnvironment('RELAY_URL');
-  const project = String.fromEnvironment('RELAY_PROJECT');
-  const token = String.fromEnvironment('RELAY_TOKEN');
-  if (url.isEmpty || project.isEmpty || token.isEmpty) return DemoSource();
-  return ApiSource(url, project, token);
+  // Bağlantı yoksa ya da örnek veri seçildiyse örnek veri; proje seçilince o projenin sunucu kaynağı.
+  // Yalnız bağlantının kendisi değişince yeniden kur (yükleme bildirimi kaynağı sıfırlamasın).
+  final (url, token, project, demo) =
+      ref.watch(connectionProvider.select((c) => (c?.baseUrl, c?.token, c?.projectId, c?.demo ?? true)));
+  if (demo || project == null) return DemoSource();
+  return ApiSource(url!, project, token!);
 });
 
 final relayProvider = NotifierProvider<RelayController, RelayState>(RelayController.new);
@@ -79,12 +80,15 @@ class RelayController extends Notifier<RelayState> with WidgetsBindingObserver {
   String? _cursor;
   bool _fetching = false, _followUp = false;
   String _deviceId = 'device';
+  bool _disposed = false;
 
   @override
   RelayState build() {
     _src = ref.watch(sourceProvider);
     WidgetsBinding.instance.addObserver(this);
+    _disposed = false;
     ref.onDispose(() {
+      _disposed = true;
       WidgetsBinding.instance.removeObserver(this);
       _signals?.cancel();
       _reconcile?.cancel();
@@ -93,10 +97,12 @@ class RelayController extends Notifier<RelayState> with WidgetsBindingObserver {
     return RelayState(isDemo: _src.isDemo);
   }
 
-  String get _cacheKey => 'relay.cache.v1.${_src.isDemo ? 'demo' : 'live'}';
+  // Önbellek proje başına: proje değişince başka projenin olayı görünmez (izolasyon, P3).
+  String get _cacheKey => 'relay.cache.v1.${_src is ApiSource ? (_src as ApiSource).projectId : 'demo'}';
 
   Future<void> _start() async {
     final prefs = await SharedPreferences.getInstance();
+    if (_disposed) return;
     _deviceId = prefs.getString('relay.device') ?? _newDeviceId();
     await prefs.setString('relay.device', _deviceId);
 
@@ -119,6 +125,8 @@ class RelayController extends Notifier<RelayState> with WidgetsBindingObserver {
       }
     }
     await refresh();
+    // Proje değiştiyse bu örnek kapandı; eski projeye dinleyici/zamanlayıcı bırakma.
+    if (_disposed) return;
     _signals = _src.signals().listen((_) => _onSignal());
     _reconcile = Timer.periodic(const Duration(seconds: 60), (_) => _onSignal());
   }

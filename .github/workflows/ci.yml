@@ -41,6 +41,8 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      # Web de birinci sınıf istemci: derlenmeli. CDN'siz (CanvasKit yerel), sunucunun wwwroot'una kopyalanabilir.
+      - run: flutter build web --release --no-web-resources-cdn
 
   bridge:
     runs-on: ubuntu-latest

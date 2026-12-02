@@ -86,7 +86,7 @@ def signal(argv):
 
     ap = argparse.ArgumentParser(prog="relay.py")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for cmd in ("consult", "answer", "handoff", "review", "demo", "decision", "applied"):
+    for cmd in ("consult", "answer", "handoff", "review", "demo", "decision", "applied", "codex"):
         p = sub.add_parser(cmd)
         p.add_argument("--to")
         p.add_argument("--work-item", default=os.environ.get("RELAY_WORK_ITEM"))
@@ -101,12 +101,14 @@ def signal(argv):
         p.add_argument("--test-steps")
         p.add_argument("--build")
         p.add_argument("--decision-id")
+        p.add_argument("--link", help="codex: görev linki (https)")
+        p.add_argument("--pr", help="codex: eşlenen PR numarası")
         p.add_argument("--id", help="Tekilleştirme anahtarı; yoksa üretilir.")
     a = ap.parse_args(argv)
     types = {
         "consult": "work.consult_requested", "answer": "work.consult_answered", "handoff": "work.handoff_confirmed",
         "review": "review.requested", "demo": "demo.ready", "decision": "owner.decision_requested",
-        "applied": "owner.decision_applied",
+        "applied": "owner.decision_applied", "codex": "session.started",
     }
     meta = {}
     if a.summary:
@@ -118,6 +120,13 @@ def signal(argv):
         meta.update(what_changed=a.what_changed, test_steps=a.test_steps, build_ref=a.build)
     if a.cmd == "applied":
         meta["decision_id"] = a.decision_id
+    if a.cmd == "codex":
+        # Codex MVP: yalnız link + PR eşlemesi (§06). Token codex_link kaynağının token'ı olmalı.
+        if not (a.link or "").startswith("https://"):
+            print(json.dumps({"sent": False, "reason": "--link https:// ile başlamalı"}, ensure_ascii=False))
+            return
+        a.evidence = a.evidence or stable_id("codex", a.link)
+        meta.update(evidence_kind="session", evidence_label="Codex görevi", evidence_url=a.link, pr_number=a.pr)
     event = {
         "schema_version": 1,
         "source_event_id": a.id or stable_id(a.cmd, a.to, a.work_item, a.evidence, now()),

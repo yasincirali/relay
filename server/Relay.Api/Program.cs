@@ -8,6 +8,8 @@ using Relay.Api.Api;
 using Relay.Api.Infra;
 using Relay.Api.Ingest;
 using Relay.Api.Projection;
+using Relay.Api.Notify;
+using Relay.Api.Apple;
 
 var builder = WebApplication.CreateBuilder(args);
 var cfg = builder.Configuration;
@@ -53,6 +55,20 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<ProjectSignals>())
 builder.Services.AddSingleton<Projector>();
 if (cfg.GetValue("Relay:RunWorker", true))
     builder.Services.AddHostedService(sp => sp.GetRequiredService<Projector>());
+builder.Services.AddHttpClient("push", c => c.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHttpClient("apple", c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddSingleton<Notifier>();
+builder.Services.AddSingleton<AppleVerifier>();
+if (cfg.GetValue("Relay:RunWorker", true))
+{
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<Notifier>());
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<AppleVerifier>());
+}
+// Web istemcisi en iyi aynı adresten servis edilir (wwwroot, CORS gerekmez). Ayrı alan adında barınıyorsa
+// yalnız listelenen kökenlere izin verilir; joker yok, çerez yok (yetki Bearer başlığında).
+var corsOrigins = (cfg["Relay:Cors:Origins"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(corsOrigins)
+    .WithHeaders("Authorization", "Content-Type", "Idempotency-Key", "Accept").WithMethods("GET", "POST", "PUT", "DELETE")));
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower;
@@ -63,6 +79,17 @@ var app = builder.Build();
 if (cfg.GetValue("Relay:MigrateOnStart", false))
     await Migrations.RunAsync(dataSource, Migrations.FindDir());
 
+app.Use(async (ctx, next) =>
+{
+    ctx.Response.Headers.XContentTypeOptions = "nosniff";
+    ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+    await next();
+});
+app.UseDefaultFiles();
+app.UseStaticFiles();
+// Yönlendirme statik dosyalardan sonra: yoksa index.html yedeği gerçek dosyaları (main.dart.js) yutar.
+app.UseRouting();
+app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -74,6 +101,9 @@ app.MapGet("/v1/bridge/decisions", Bridge.PendingDecisionsAsync).RequireRateLimi
 app.MapPost("/v1/bridge/decisions/{id:guid}/forwarded", Bridge.ForwardedAsync).RequireRateLimiting("ingest");
 ReadApi.Map(app);
 WriteApi.Map(app);
+OpsApi.Map(app);
+// Web uygulamasının derin linkleri (/?project=...) index.html'e düşer; /v1 ve /healthz asla.
+app.MapFallbackToFile("{*path:regex(^(?!v1/|healthz).*$)}", "index.html");
 
 app.Run();
 return 0;

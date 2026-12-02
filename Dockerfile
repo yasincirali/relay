@@ -1,0 +1,21 @@
+# Relay: API + web istemcisi tek kapta. Web aynı adresten servis edilir (CORS gerekmez, bildirim kökeni aynı).
+# Gizli değer imaja girmez; hepsi çalışma anında ortamdan (ConnectionStrings__Relay, Relay__Auth__*, Relay__Push__*, Relay__Apple__*).
+FROM ghcr.io/cirruslabs/flutter:3.47.2 AS web
+WORKDIR /src/app
+COPY app/ ./
+RUN flutter pub get && flutter build web --release --no-web-resources-cdn
+
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS api
+WORKDIR /src
+COPY server/ server/
+RUN dotnet publish server/Relay.Api -c Release -o /out
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0
+WORKDIR /app
+COPY --from=api /out ./
+COPY --from=web /src/app/build/web ./wwwroot
+COPY db/ /db/
+ENV ASPNETCORE_URLS=http://+:8080 Relay__MigrateOnStart=true
+EXPOSE 8080
+USER app
+ENTRYPOINT ["dotnet", "Relay.Api.dll"]

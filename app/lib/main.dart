@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'screens/connect_screen.dart';
 import 'screens/office_screen.dart';
 import 'screens/other_screens.dart';
 import 'theme.dart';
@@ -14,7 +15,7 @@ class RelayApp extends StatelessWidget {
         title: 'Relay',
         debugShowCheckedModeBanner: false,
         theme: relayTheme(),
-        home: const RelayShell(),
+        home: const RelayGate(),
       );
 }
 
@@ -32,22 +33,28 @@ class RelayAppForTest extends StatelessWidget {
 
 /// Alt menü: Ofis · Akış · İşler · Yayınlar (§03 Gezinme). Sabit; sekme durumu korunur.
 class RelayShell extends StatefulWidget {
-  const RelayShell({super.key, this.initialTab = 0});
+  const RelayShell({super.key, this.initialTab = 0, this.openDecisions = false});
   final int initialTab;
+  /// Bildirimden gelindi: kararlar filtresiyle Akış açılır (kartın kendisi orada).
+  final bool openDecisions;
   @override
   State<RelayShell> createState() => _RelayShellState();
 }
 
 class _RelayShellState extends State<RelayShell> {
-  late int _tab = widget.initialTab;
-  FeedFilter _filter = FeedFilter.all;
+  late int _tab = widget.openDecisions ? 1 : widget.initialTab;
+  late FeedFilter _filter = widget.openDecisions ? FeedFilter.mine : FeedFilter.all;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: IndexedStack(index: _tab, children: [
+        // Geniş ekranda (web, tablet yatay) içerik telefon sütunu kadar: tam genişlikte şeritler okunmuyor.
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: IndexedStack(index: _tab, children: [
           OfficeScreen(
             onOpenFeed: () => setState(() => _tab = 1),
             onOpenDecision: () => setState(() {
@@ -58,7 +65,9 @@ class _RelayShellState extends State<RelayShell> {
           FeedScreen(filter: _filter, onFilter: (f) => setState(() => _filter = f)),
           const WorksScreen(),
           const ReleasesScreen(),
-        ]),
+            ]),
+          ),
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,

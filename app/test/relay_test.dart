@@ -76,6 +76,8 @@ void main() {
     expect(find.text('Teste hazır'), findsOneWidget);
     expect(find.text('CI başarılı'), findsOneWidget);
     expect(find.text('Apple geçerli'), findsOneWidget);
+    // Örnek zincirde Apple durumu CI beyanından; Relay'in kendi doğrulaması değil, öyle etiketlenir.
+    expect(find.textContaining('CI beyanı, Apple ile doğrulanmadı'), findsOneWidget);
     expect(find.text('İç Test grubuna hazır'), findsOneWidget);
   });
 

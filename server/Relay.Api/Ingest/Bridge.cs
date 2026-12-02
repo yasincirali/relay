@@ -28,7 +28,7 @@ public static class Bridge
             select i.workspace_id, i.id, i.kind, ps.project_id
             from integrations i
             join project_sources ps on ps.integration_id = i.id and ps.status = 'active'
-            where i.token_hash = @h and i.status = 'active' and i.kind in ('claude_bridge','ci_manifest')
+            where i.token_hash = @h and i.status = 'active' and i.kind in ('claude_bridge','ci_manifest','codex_link')
             """, conn, tx);
         cmd.Parameters.AddWithValue("h", Hash(h["Bearer ".Length..]));
         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -59,7 +59,12 @@ public static class Bridge
         }
         if (events.Count is 0 or > MaxBatch) return Results.BadRequest(new { error = "1-50 olay" });
 
-        var allowed = auth.Kind == "claude_bridge" ? EventTypes.ClaudeBridge : EventTypes.CiManifest;
+        var allowed = auth.Kind switch
+        {
+            "claude_bridge" => EventTypes.ClaudeBridge,
+            "codex_link" => EventTypes.CodexLink,
+            _ => EventTypes.CiManifest,
+        };
         var scope = new IngestScope(auth.WorkspaceId, auth.ProjectId, auth.IntegrationId);
         var results = new JsonArray();
         try
@@ -70,6 +75,8 @@ public static class Bridge
                 if (!allowed.Contains(e.Type)) return Results.BadRequest(new { error = "bu köprü bu türü gönderemez", e.Type });
                 if (auth.Kind == "ci_manifest" && CiManifestFields.Any(f => e.Metadata?[f] is null))
                     return Results.BadRequest(new { error = "CI manifesti eksik", required = CiManifestFields });
+                // "Apple API doğruladı" işaretini yalnız Relay'in kendi doğrulayıcısı koyar; köprü beyanı bunu taşıyamaz.
+                e.Metadata?.Remove("verified_by");
                 var res = await EventAppender.AppendAsync(conn, tx, scope, e with { Source = auth.Kind }, ct);
                 results.Add(new JsonObject { ["source_event_id"] = e.SourceEventId, ["seq"] = res.Seq, ["duplicate"] = res.Duplicate });
             }

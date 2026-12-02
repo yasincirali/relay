@@ -19,3 +19,5 @@ app/android/key.properties
 *.p12
 GoogleService-Info.plist
 google-services.json
+server/Relay.Api/wwwroot/
+__pycache__/

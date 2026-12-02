@@ -5,6 +5,7 @@ import '../data/models.dart';
 import '../data/sync.dart';
 import '../labels.dart';
 import '../theme.dart';
+import 'project_menu.dart';
 
 /// Üst şerit: proje, son güvenilir kaydın saati, bağlantı durumu (§03 390×844).
 class ProjectHeader extends StatelessWidget {
@@ -26,7 +27,6 @@ class ProjectHeader extends StatelessWidget {
             excludeSemantics: true,
             child: InkWell(
               borderRadius: BorderRadius.circular(8),
-              // Pilot tek proje; seçici yerinde dursun ki ikinci proje (SANDIK, P3) aynı yerde açılsın.
               onTap: () => _projects(context),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: RS.minTouch),
@@ -58,27 +58,7 @@ class ProjectHeader extends StatelessWidget {
     );
   }
 
-  void _projects(BuildContext context) {
-    final s = state.snapshot;
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: const Icon(Icons.check_rounded, color: RC.mint),
-            title: Text(s?.projectName ?? ''),
-            subtitle: Text('Son doğrulama: ${ago(s?.lastVerifiedAt, DateTime.now())}'),
-          ),
-          const ListTile(
-            enabled: false,
-            leading: Icon(Icons.add_rounded),
-            title: Text('Proje bağla'),
-            subtitle: Text('İkinci proje pilot sonrası açılır'),
-          ),
-        ]),
-      ),
-    );
-  }
+  void _projects(BuildContext context) => showProjectMenu(context);
 }
 
 class FreshnessBadge extends StatelessWidget {
@@ -371,7 +351,11 @@ class ReleaseChainView extends StatelessWidget {
         'valid' => const Look('Apple geçerli', Icons.check_circle_outline_rounded, RC.mint),
         'failed' => const Look('Apple hatalı', Icons.error_outline_rounded, RC.danger),
         _ => const Look('Build yok', Icons.remove_circle_outline_rounded, RC.textMuted),
-      }, c.build == null ? null : '${c.version ?? ''} (${c.build})'),
+      }, [
+        if (c.build != null) '${c.version ?? ''} (${c.build})',
+        // Apple'ın kendi sözü mü, CI'ın beyanı mı: ikisi zinciri ilerletir ama aynı kanıt değildir (§06).
+        if (c.apple != 'none') c.appleVerified ? 'Apple API ile doğrulandı' : 'CI beyanı, Apple ile doğrulanmadı',
+      ].join(' · ')),
       ('Grup', switch (c.group) {
         'ready' when c.groupExternal && c.betaReview != 'approved' => const Look('Dış test onayı bekliyor', Icons.hourglass_top_rounded, RC.amber),
         'ready' => Look('${c.groupName ?? 'İç Test'} grubuna hazır', Icons.groups_outlined, RC.mint),
