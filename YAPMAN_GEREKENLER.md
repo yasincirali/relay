@@ -34,7 +34,8 @@ görmez, loglamaz; değerleri yalnız ilgili panelin secret alanına sen girersi
    ve izin ver. İlk gerçek teslimi bu deneme doğrular (bulutta gerçek push servisi yok).
 10. **Web adresi.** Docker imajı web istemcisini de içerir; barındırmada tek servis, tek adres. Alan adı
     seçersen (ör. relay.murphysoft.app) Cloudflare'de bu servise yönlendir. Web ayrı alanda olacaksa
-    `Relay__Cors__Origins` o kökeni listeler.
+    `Relay__Cors__Origins` o kökeni listeler. Web istemcisi ayrıca https://murphysoft.app/relay/ altında statik
+    duruyor (yasin 3 Aralık); o yolla kullanılacaksa sunucuda `Relay__Cors__Origins=https://murphysoft.app`.
 11. **İkinci proje (P3).** SANDIK otomasyonlarını görmek istersen:
     `bootstrap --workspace <aynı alan id> --project "Sandık otomasyonları" ...` ve sandikapp workflow'una
     CI manifesti adımı (ayrı PR, senin "yap"ınla). Codex görevleri için `add-source --kind codex_link`.

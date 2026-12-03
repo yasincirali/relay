@@ -158,7 +158,8 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
         if (Count("ci.completed") is var f and > 0) parts.Add($"{f} CI hatası");
         var summary = string.Join(" · ", parts);
         var single = items.Count == 1 ? items[0] : null;
-        var url = $"/?project={projectId}" + (single?.DecisionId is { } did ? $"&decision={did}" : "");
+        // Göreli: web uygulaması alt yolda (murphysoft.app/relay/) da barınsa service worker kendi kapsamına göre çözer.
+        var url = $"./?project={projectId}" + (single?.DecisionId is { } did ? $"&decision={did}" : "");
         // Ajan metni güvenilmeyen içeriktir; yalnız düz metin, kısaltılmış ve gizlilik açıksa hiç yok.
         var body = !hideDetails && single?.Question is { } q ? (q.Length > 120 ? q[..119] + "…" : q) : summary;
         return new { title = hideDetails ? "Relay" : projectName, body, url, tag = "relay-" + projectId.ToString("N")[..12] };

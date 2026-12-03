@@ -73,7 +73,9 @@ class ConnectionController extends Notifier<Connection?> {
 }
 
 /// Web'de varsayılan sunucu, uygulamanın açıldığı adrestir (sunucu web istemcisini kendi servis eder).
-String defaultServerUrl() => kIsWeb && Uri.base.scheme.startsWith('http') ? Uri.base.origin : '';
+/// Alt yolda statik barınıyorsa (murphysoft.app/relay/) o köken API değildir; alan boş kalır, kullanıcı girer.
+String defaultServerUrl() =>
+    kIsWeb && Uri.base.scheme.startsWith('http') && (Uri.base.path.isEmpty || Uri.base.path == '/') ? Uri.base.origin : '';
 
 final apiProvider = Provider<RelayApi?>((ref) {
   final c = ref.watch(connectionProvider);
