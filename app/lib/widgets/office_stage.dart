@@ -98,8 +98,10 @@ class OfficeStage extends StatelessWidget {
               ),
             ),
             if (move != null) Positioned.fill(child: ExcludeSemantics(child: CustomPaint(painter: _RoutePainter(snapshot, move!)))),
+            // Anahtar şart: rota katmanı araya girince eleman sırası kayıyor, anahtarsız pin başka ajanın
+            // kare oynatıcısını devralıyordu (Ada'nın yerinde Efe).
             for (final a in visible)
-              _positioned(size, deskPositions[a.desk]!, pin, _ActorPin(
+              KeyedSubtree(key: ValueKey('pin-${a.key}'), child: _positioned(size, deskPositions[a.desk]!, pin, _ActorPin(
                 actor: a,
                 state: snapshot.agentStates[a.key] ?? AgentState.unknown,
                 size: pin,
@@ -107,7 +109,7 @@ class OfficeStage extends StatelessWidget {
                 walking: move != null && !move!.arrived && move!.event.from == a.key,
                 askingOwner: a.desk == 'owner' && decisionOpen,
                 onTap: () => onActorTap(a),
-              )),
+              ))),
             if (move != null && !move!.arrived) _walker(size, pin, RM.of(context).reduce),
             Positioned(
               left: presentationRoom.left * size.width,

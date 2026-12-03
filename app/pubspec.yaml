@@ -64,6 +64,10 @@ flutter:
     - assets/demo/
     - assets/ofis/
     - assets/ofis/ada/
+    - assets/ofis/efe/
+    - assets/ofis/deniz/
+    - assets/ofis/mert/
+    - assets/ofis/sen/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

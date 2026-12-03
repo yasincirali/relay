@@ -24,6 +24,18 @@ void main() {
     expect(set.states['stopped']!.frameAt(99999), 'ada_durdu.png');
   });
 
+  test('ekip paketi: Efe, Deniz, Mert ve Sen kareleri eksiksiz, bekleme sabit', () {
+    final src = File('assets/ofis/ekip.json').readAsStringSync();
+    for (final c in ['efe', 'deniz', 'mert', 'sen']) {
+      final s = SpriteSet.parse('assets/ofis/$c', src, character: c);
+      for (final f in s.allFiles) {
+        expect(File(s.path(f)).existsSync(), isTrue, reason: f);
+      }
+      expect(s.states['idle']!.playback, 'hold');
+      expect(s.walking.dy, closeTo(964 / 1024, 1e-9));
+    }
+  });
+
   test('poz → durum eşlemesi', () {
     expect(spriteState(Pose.typing), 'typing');
     expect(spriteState(Pose.raisingHand), 'decision');

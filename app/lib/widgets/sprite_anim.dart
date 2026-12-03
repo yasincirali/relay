@@ -42,17 +42,22 @@ class SpriteSet {
 
   String path(String file) => '$dir/$file';
 
-  factory SpriteSet.parse(String dir, String source) {
+  /// İki biçim: tek karakter (Ada V2: `canvas.w/h`, `anchorPx`, `states`) ve ekip paketi
+  /// (`canvas.character`, `anchorsPx`, `characters.<ad>.states`); ekipte [character] zorunlu.
+  factory SpriteSet.parse(String dir, String source, {String? character}) {
     final j = jsonDecode(source) as Map<String, dynamic>;
     final canvas = j['canvas'] as Map<String, dynamic>;
-    final w = (canvas['w'] as num).toDouble(), h = (canvas['h'] as num).toDouble();
+    final size = canvas['character'] as List<dynamic>?;
+    final w = ((size?[0] ?? canvas['w']) as num).toDouble(), h = ((size?[1] ?? canvas['h']) as num).toDouble();
+    final anchors = (j['anchorPx'] ?? j['anchorsPx']) as Map<String, dynamic>;
     Offset anchor(String k) {
-      final a = (j['anchorPx'] as Map<String, dynamic>)[k] as List<dynamic>;
+      final a = anchors[k] as List<dynamic>;
       return Offset((a[0] as num) / w, (a[1] as num) / h);
     }
 
+    final root = character == null ? j : (j['characters'] as Map<String, dynamic>)[character] as Map<String, dynamic>;
     final states = <String, SpriteClip>{};
-    (j['states'] as Map<String, dynamic>).forEach((name, v) {
+    (root['states'] as Map<String, dynamic>).forEach((name, v) {
       final s = v as Map<String, dynamic>;
       final frames = (s['frames'] as List<dynamic>).cast<Map<String, dynamic>>();
       states[name] = SpriteClip(
@@ -70,16 +75,23 @@ class SpriteSet {
 
 final _cache = <String, Future<SpriteSet>>{};
 
+/// [json] = `yol` ya da ekip paketi için `yol#karakter`; kareler `assets/ofis/<karakter>/` altında.
 Future<SpriteSet> loadSpriteSet(String json) => _cache.putIfAbsent(json, () async {
-      final dir = json.substring(0, json.lastIndexOf('/'));
-      return SpriteSet.parse(dir, await rootBundle.loadString(json));
+      final [path, ...rest] = json.split('#');
+      final character = rest.isEmpty ? null : rest.first;
+      final base = path.substring(0, path.lastIndexOf('/'));
+      return SpriteSet.parse(character == null ? base : '$base/$character', await rootBundle.loadString(path), character: character);
     });
 
 /// Kareleri gelmiş aktör → `animasyon.json`. Gelmeyen aktör tek çizime / kod figürüne düşer.
 String? spritesFor(Actor? a) {
-  if (a == null || a.role == 'owner') return null;
+  if (a == null) return null;
+  if (a.role == 'owner') return 'assets/ofis/ekip.json#sen';
   return switch (a.silhouette) {
     'bun' => 'assets/ofis/ada/animasyon.json',
+    'curly' => 'assets/ofis/ekip.json#efe',
+    'glasses' => 'assets/ofis/ekip.json#deniz',
+    'beanie' => 'assets/ofis/ekip.json#mert',
     _ => null,
   };
 }
@@ -110,9 +122,17 @@ class _SpritePlayerState extends State<SpritePlayer> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    loadSpriteSet(widget.json).then((s) {
-      if (!mounted) return;
-      setState(() => _set = s);
+    _load();
+  }
+
+  void _load() {
+    final json = widget.json;
+    loadSpriteSet(json).then((s) {
+      if (!mounted || widget.json != json) return;
+      setState(() {
+        _set = s;
+        _cached = false;
+      });
       _start();
     });
   }
@@ -136,6 +156,10 @@ class _SpritePlayerState extends State<SpritePlayer> with SingleTickerProviderSt
   @override
   void didUpdateWidget(SpritePlayer old) {
     super.didUpdateWidget(old);
+    if (old.json != widget.json) {
+      _load();
+      return;
+    }
     // Karar animasyonu yalnız karara girişte bir kez; aynı durum sürerken baştan başlamaz.
     if (old.state != widget.state || old.reduce != widget.reduce) _start();
   }
