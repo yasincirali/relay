@@ -1,0 +1,434 @@
+{
+  "version": 2,
+  "canvas": {
+    "character": [
+      1024,
+      1024
+    ],
+    "room": [
+      2000,
+      1600
+    ]
+  },
+  "anchorsPx": {
+    "desk": [
+      512,
+      984
+    ],
+    "walking": [
+      512,
+      964
+    ]
+  },
+  "characters": {
+    "efe": {
+      "name": "Efe",
+      "states": {
+        "typing": {
+          "playback": "loop",
+          "reducedMotion": "efe_yaziyor_1.png",
+          "frames": [
+            {
+              "file": "efe_yaziyor_1.png",
+              "durationMs": 160
+            },
+            {
+              "file": "efe_yaziyor_2.png",
+              "durationMs": 175
+            },
+            {
+              "file": "efe_yaziyor_1.png",
+              "durationMs": 240
+            },
+            {
+              "file": "efe_yaziyor_2.png",
+              "durationMs": 165
+            }
+          ]
+        },
+        "idle": {
+          "playback": "hold",
+          "reducedMotion": "efe_dinleniyor.png",
+          "frames": [
+            {
+              "file": "efe_dinleniyor.png",
+              "durationMs": 1000
+            }
+          ]
+        },
+        "stopped": {
+          "playback": "hold",
+          "reducedMotion": "efe_durdu.png",
+          "frames": [
+            {
+              "file": "efe_durdu.png",
+              "durationMs": 1000
+            }
+          ]
+        },
+        "decision": {
+          "playback": "once_then_hold_last",
+          "reducedMotion": "efe_el_1.png",
+          "frames": [
+            {
+              "file": "efe_el_1.png",
+              "durationMs": 260
+            },
+            {
+              "file": "efe_el_2.png",
+              "durationMs": 160
+            },
+            {
+              "file": "efe_el_1.png",
+              "durationMs": 610
+            },
+            {
+              "file": "efe_dinleniyor.png",
+              "durationMs": 250
+            }
+          ]
+        },
+        "walking": {
+          "playback": "loop_while_moving",
+          "reducedMotion": "efe_yuru_1.png",
+          "frames": [
+            {
+              "file": "efe_yuru_1.png",
+              "durationMs": 145
+            },
+            {
+              "file": "efe_yuru_2.png",
+              "durationMs": 125
+            },
+            {
+              "file": "efe_yuru_3.png",
+              "durationMs": 145
+            },
+            {
+              "file": "efe_yuru_4.png",
+              "durationMs": 125
+            }
+          ]
+        }
+      }
+    },
+    "deniz": {
+      "name": "Deniz",
+      "states": {
+        "typing": {
+          "playback": "loop",
+          "reducedMotion": "deniz_yaziyor_1.png",
+          "frames": [
+            {
+              "file": "deniz_yaziyor_1.png",
+              "durationMs": 160
+            },
+            {
+              "file": "deniz_yaziyor_2.png",
+              "durationMs": 175
+            },
+            {
+              "file": "deniz_yaziyor_1.png",
+              "durationMs": 240
+            },
+            {
+              "file": "deniz_yaziyor_2.png",
+              "durationMs": 165
+            }
+          ]
+        },
+        "idle": {
+          "playback": "hold",
+          "reducedMotion": "deniz_dinleniyor.png",
+          "frames": [
+            {
+              "file": "deniz_dinleniyor.png",
+              "durationMs": 1000
+            }
+          ]
+        },
+        "stopped": {
+          "playback": "hold",
+          "reducedMotion": "deniz_durdu.png",
+          "frames": [
+            {
+              "file": "deniz_durdu.png",
+              "durationMs": 1000
+            }
+          ]
+        },
+        "decision": {
+          "playback": "once_then_hold_last",
+          "reducedMotion": "deniz_el_1.png",
+          "frames": [
+            {
+              "file": "deniz_el_1.png",
+              "durationMs": 260
+            },
+            {
+              "file": "deniz_el_2.png",
+              "durationMs": 160
+            },
+            {
+              "file": "deniz_el_1.png",
+              "durationMs": 610
+            },
+            {
+              "file": "deniz_dinleniyor.png",
+              "durationMs": 250
+            }
+          ]
+        },
+        "walking": {
+          "playback": "loop_while_moving",
+          "reducedMotion": "deniz_yuru_1.png",
+          "frames": [
+            {
+              "file": "deniz_yuru_1.png",
+              "durationMs": 165
+            },
+            {
+              "file": "deniz_yuru_2.png",
+              "durationMs": 145
+            },
+            {
+              "file": "deniz_yuru_3.png",
+              "durationMs": 165
+            },
+            {
+              "file": "deniz_yuru_4.png",
+              "durationMs": 145
+            }
+          ]
+        }
+      }
+    },
+    "mert": {
+      "name": "Mert",
+      "states": {
+        "typing": {
+          "playback": "loop",
+          "reducedMotion": "mert_yaziyor_1.png",
+          "frames": [
+            {
+              "file": "mert_yaziyor_1.png",
+              "durationMs": 160
+            },
+            {
+              "file": "mert_yaziyor_2.png",
+              "durationMs": 175
+            },
+            {
+              "file": "mert_yaziyor_1.png",
+              "durationMs": 240
+            },
+            {
+              "file": "mert_yaziyor_2.png",
+              "durationMs": 165
+            }
+          ]
+        },
+        "idle": {
+          "playback": "hold",
+          "reducedMotion": "mert_dinleniyor.png",
+          "frames": [
+            {
+              "file": "mert_dinleniyor.png",
+              "durationMs": 1000
+            }
+          ]
+        },
+        "stopped": {
+          "playback": "hold",
+          "reducedMotion": "mert_durdu.png",
+          "frames": [
+            {
+              "file": "mert_durdu.png",
+              "durationMs": 1000
+            }
+          ]
+        },
+        "decision": {
+          "playback": "once_then_hold_last",
+          "reducedMotion": "mert_el_1.png",
+          "frames": [
+            {
+              "file": "mert_el_1.png",
+              "durationMs": 260
+            },
+            {
+              "file": "mert_el_2.png",
+              "durationMs": 160
+            },
+            {
+              "file": "mert_el_1.png",
+              "durationMs": 610
+            },
+            {
+              "file": "mert_dinleniyor.png",
+              "durationMs": 250
+            }
+          ]
+        },
+        "walking": {
+          "playback": "loop_while_moving",
+          "reducedMotion": "mert_yuru_1.png",
+          "frames": [
+            {
+              "file": "mert_yuru_1.png",
+              "durationMs": 125
+            },
+            {
+              "file": "mert_yuru_2.png",
+              "durationMs": 110
+            },
+            {
+              "file": "mert_yuru_3.png",
+              "durationMs": 125
+            },
+            {
+              "file": "mert_yuru_4.png",
+              "durationMs": 110
+            }
+          ]
+        }
+      }
+    },
+    "sen": {
+      "name": "Sen",
+      "states": {
+        "typing": {
+          "playback": "loop",
+          "reducedMotion": "sen_yaziyor_1.png",
+          "frames": [
+            {
+              "file": "sen_yaziyor_1.png",
+              "durationMs": 160
+            },
+            {
+              "file": "sen_yaziyor_2.png",
+              "durationMs": 175
+            },
+            {
+              "file": "sen_yaziyor_1.png",
+              "durationMs": 240
+            },
+            {
+              "file": "sen_yaziyor_2.png",
+              "durationMs": 165
+            }
+          ]
+        },
+        "idle": {
+          "playback": "hold",
+          "reducedMotion": "sen_dinleniyor.png",
+          "frames": [
+            {
+              "file": "sen_dinleniyor.png",
+              "durationMs": 1000
+            }
+          ]
+        },
+        "stopped": {
+          "playback": "hold",
+          "reducedMotion": "sen_durdu.png",
+          "frames": [
+            {
+              "file": "sen_durdu.png",
+              "durationMs": 1000
+            }
+          ]
+        },
+        "decision": {
+          "playback": "once_then_hold_last",
+          "reducedMotion": "sen_el_1.png",
+          "frames": [
+            {
+              "file": "sen_el_1.png",
+              "durationMs": 260
+            },
+            {
+              "file": "sen_el_2.png",
+              "durationMs": 160
+            },
+            {
+              "file": "sen_el_1.png",
+              "durationMs": 610
+            },
+            {
+              "file": "sen_dinleniyor.png",
+              "durationMs": 250
+            }
+          ]
+        },
+        "walking": {
+          "playback": "loop_while_moving",
+          "reducedMotion": "sen_yuru_1.png",
+          "frames": [
+            {
+              "file": "sen_yuru_1.png",
+              "durationMs": 170
+            },
+            {
+              "file": "sen_yuru_2.png",
+              "durationMs": 145
+            },
+            {
+              "file": "sen_yuru_3.png",
+              "durationMs": 170
+            },
+            {
+              "file": "sen_yuru_4.png",
+              "durationMs": 145
+            }
+          ]
+        }
+      }
+    }
+  },
+  "room": {
+    "off": "oda.png",
+    "on": "oda_sunum_acik.png",
+    "emptyDesk": "masa_bos.png",
+    "screenInteriorPx": [
+      [
+        1078,
+        145
+      ],
+      [
+        1461,
+        222
+      ],
+      [
+        1459,
+        528
+      ],
+      [
+        1078,
+        446
+      ]
+    ],
+    "suggestedDeskAnchorsPx": {
+      "ada": [
+        370,
+        1030
+      ],
+      "efe": [
+        830,
+        960
+      ],
+      "deniz": [
+        1500,
+        1010
+      ],
+      "mert": [
+        640,
+        1410
+      ],
+      "sen": [
+        1320,
+        1385
+      ]
+    }
+  }
+}

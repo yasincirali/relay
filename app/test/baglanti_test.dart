@@ -1,0 +1,140 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:relay/data/connection.dart';
+import 'package:relay/data/source.dart';
+import 'package:relay/main.dart';
+import 'package:relay/theme.dart';
+import 'package:relay/widgets/project_menu.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Web ve P2/P3 istemci kabulleri: giriş, proje menüsü, opt-in bildirim, kaynak iptali.
+class _FixedConnection extends ConnectionController {
+  @override
+  Connection? build() {
+    loaded = true;
+    return const Connection(baseUrl: 'https://relay.test', token: 't', projectId: 'p1');
+  }
+}
+
+Future<void> _settle(WidgetTester t) async {
+  for (var i = 0; i < 10; i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+    await t.pump(const Duration(milliseconds: 20));
+  }
+}
+
+Future<void> _pumpSheet(WidgetTester t, Widget sheet, MockClient client) async {
+  SharedPreferences.setMockInitialValues({'relay.device': 'dev1'});
+  await t.pumpWidget(ProviderScope(
+    overrides: [
+      connectionProvider.overrideWith(_FixedConnection.new),
+      apiProvider.overrideWithValue(RelayApi('https://relay.test', 't', client: client)),
+    ],
+    child: MaterialApp(theme: relayTheme(), home: Scaffold(body: sheet)),
+  ));
+  await _settle(t);
+}
+
+http.Response _json(Object o) =>
+    http.Response.bytes(utf8.encode(jsonEncode(o)), 200, headers: {'content-type': 'application/json'});
+
+void main() {
+  testWidgets('Bağlantı yoksa giriş ekranı; düz http reddedilir; örnek veriyle açılır', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await t.pumpWidget(const ProviderScope(child: RelayApp()));
+    await _settle(t);
+    expect(find.text('Bağlan'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'http://relay.ornek.app');
+    await t.enterText(find.byType(TextField).last, 'anahtar');
+    await t.tap(find.text('Bağlan'));
+    await t.pump();
+    expect(find.text('Sunucu adresi https:// ile başlamalı.'), findsOneWidget);
+
+    await t.tap(find.text('Örnek veriyle dene'));
+    for (var i = 0; i < 20 && find.text('Takım ofisi').evaluate().isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.text('Örnek veri'), findsOneWidget);
+    final saved = (await SharedPreferences.getInstance()).getString('relay.connection.v1');
+    expect(jsonDecode(saved!)['demo'], true);
+  });
+
+  testWidgets('Bildirim: yerel uygulamada izin istenmez, neden yazılır; varsayılan karar + demo', (t) async {
+    final calls = <String>[];
+    final client = MockClient((r) async {
+      calls.add('${r.method} ${r.url.path}');
+      if (r.url.path == '/v1/push/config') return _json({'web_push': true, 'vapid_public_key': 'BPk'});
+      return _json({'enabled': false, 'decisions': true, 'demos': true, 'failures': false, 'hide_details': true, 'subscribed': false});
+    });
+    await _pumpSheet(t, const NotificationSheet(), client);
+    expect(find.text('Bu cihazda bildirim'), findsOneWidget);
+    expect(find.textContaining('Yerel uygulama bildirimi Apple anahtarından sonra'), findsOneWidget);
+    final main = t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Bu cihazda bildirim'));
+    expect(main.onChanged, isNull); // izin isteyecek bir yol yok
+    expect(t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Karar bekleyince')).value, isTrue);
+    expect(t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'CI hatasında')).value, isFalse);
+    expect(t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Kilit ekranında ayrıntıyı gizle')).value, isTrue);
+    expect(calls.where((c) => c.startsWith('PUT')), isEmpty);
+  });
+
+  testWidgets('Kaynaklar: sahip iptal eder, önce onay sorulur; başarısız aktarım yeniden işlenir', (t) async {
+    final posts = <String>[];
+    final client = MockClient((r) async {
+      if (r.method == 'POST') {
+        posts.add(r.url.path);
+        return _json(r.url.path.endsWith('requeue') ? {'requeued': 2} : {'status': 'revoked'});
+      }
+      if (r.url.path.endsWith('/dead-letters')) return _json({'dead': 2, 'last_error': 'TimeoutException'});
+      return _json({
+        'can_manage': true,
+        'sources': [
+          {'id': 'g', 'kind': 'github', 'name': '1', 'status': 'active', 'revocable': true, 'last_event_at': null},
+          {'id': 'c', 'kind': 'claude_bridge', 'name': 'b', 'status': 'active', 'revocable': true, 'last_event_at': null},
+          {'id': 'r', 'kind': 'relay', 'name': 'relay', 'status': 'active', 'revocable': false, 'last_event_at': null},
+        ],
+      });
+    });
+    await _pumpSheet(t, const SourcesSheet(), client);
+    expect(find.text('Claude köprüsü'), findsOneWidget);
+    expect(find.text('İptal et'), findsNWidgets(2)); // Relay'in kendi kaynağı iptal edilemez
+    expect(find.text('2 başarısız aktarım'), findsOneWidget);
+
+    await t.tap(find.text('İptal et').last);
+    await t.pumpAndSettle();
+    expect(find.text('Claude köprüsü iptal edilsin mi?'), findsOneWidget);
+    await t.tap(find.text('Vazgeç'));
+    await t.pumpAndSettle();
+    expect(posts, isEmpty);
+
+    await t.tap(find.text('İptal et').last);
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(TextButton, 'İptal et').last);
+    await _settle(t);
+    expect(posts, ['/v1/projects/p1/sources/c/revoke']);
+
+    await t.tap(find.text('Yeniden işle'));
+    await _settle(t);
+    expect(posts.last, '/v1/projects/p1/dead-letters/requeue');
+    expect(find.text('2 aktarım yeniden kuyrukta.'), findsOneWidget);
+  });
+
+  testWidgets('Proje menüsü örnek veride sunucu işlerini kapalı gösterir', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await t.pumpWidget(ProviderScope(
+      child: MaterialApp(theme: relayTheme(), home: Builder(builder: (c) => Scaffold(
+        body: Center(child: TextButton(onPressed: () => showProjectMenu(c), child: const Text('aç'))),
+      ))),
+    ));
+    await t.tap(find.text('aç'));
+    await t.pumpAndSettle();
+    expect(find.text('Örnek proje'), findsOneWidget);
+    expect(t.widget<ListTile>(find.widgetWithText(ListTile, 'Bildirimler')).enabled, isFalse);
+    expect(find.text('Sunucuya bağlan'), findsOneWidget);
+  });
+}

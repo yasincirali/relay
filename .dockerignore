@@ -1,0 +1,5 @@
+app/build
+app/.dart_tool
+server/**/bin
+server/**/obj
+.git

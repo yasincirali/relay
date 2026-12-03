@@ -1,0 +1,142 @@
+{
+  "version": 2,
+  "character": "ada",
+  "canvas": {
+    "w": 1024,
+    "h": 1024
+  },
+  "anchorPx": {
+    "desk": [
+      512,
+      984
+    ],
+    "walking": [
+      512,
+      964
+    ]
+  },
+  "states": {
+    "typing": {
+      "playback": "loop",
+      "reducedMotion": "ada_yaziyor_1.png",
+      "frames": [
+        {
+          "file": "ada_yaziyor_1.png",
+          "durationMs": 130
+        },
+        {
+          "file": "ada_yazi_ara.png",
+          "durationMs": 80
+        },
+        {
+          "file": "ada_yaziyor_2.png",
+          "durationMs": 140
+        },
+        {
+          "file": "ada_yazi_ara.png",
+          "durationMs": 90
+        },
+        {
+          "file": "ada_yaziyor_1.png",
+          "durationMs": 120
+        },
+        {
+          "file": "ada_yazi_ara.png",
+          "durationMs": 290
+        }
+      ]
+    },
+    "idle": {
+      "playback": "loop",
+      "reducedMotion": "ada_dinleniyor.png",
+      "frames": [
+        {
+          "file": "ada_dinleniyor.png",
+          "durationMs": 3420
+        },
+        {
+          "file": "ada_goz_kirp.png",
+          "durationMs": 110
+        },
+        {
+          "file": "ada_dinleniyor.png",
+          "durationMs": 1870
+        }
+      ]
+    },
+    "decision": {
+      "playback": "once_then_hold_last",
+      "reducedMotion": "ada_el_1.png",
+      "frames": [
+        {
+          "file": "ada_dinleniyor.png",
+          "durationMs": 200
+        },
+        {
+          "file": "ada_el_kalkis.png",
+          "durationMs": 130
+        },
+        {
+          "file": "ada_el_1.png",
+          "durationMs": 270
+        },
+        {
+          "file": "ada_el_2.png",
+          "durationMs": 160
+        },
+        {
+          "file": "ada_el_1.png",
+          "durationMs": 700
+        },
+        {
+          "file": "ada_el_kalkis.png",
+          "durationMs": 140
+        },
+        {
+          "file": "ada_dinleniyor.png",
+          "durationMs": 250
+        }
+      ]
+    },
+    "walking": {
+      "playback": "loop_while_moving",
+      "reducedMotion": "ada_yuru_1.png",
+      "frames": [
+        {
+          "file": "ada_yuru_1.png",
+          "durationMs": 130
+        },
+        {
+          "file": "ada_yuru_sol_yuk.png",
+          "durationMs": 110
+        },
+        {
+          "file": "ada_yuru_2.png",
+          "durationMs": 150
+        },
+        {
+          "file": "ada_yuru_3.png",
+          "durationMs": 130
+        },
+        {
+          "file": "ada_yuru_sag_yuk.png",
+          "durationMs": 110
+        },
+        {
+          "file": "ada_yuru_4.png",
+          "durationMs": 150
+        }
+      ]
+    },
+    "stopped": {
+      "playback": "hold",
+      "reducedMotion": "ada_durdu.png",
+      "frames": [
+        {
+          "file": "ada_durdu.png",
+          "durationMs": 1000
+        }
+      ]
+    }
+  }
+}

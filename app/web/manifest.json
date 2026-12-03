@@ -1,0 +1,19 @@
+{
+    "name": "Relay",
+    "short_name": "Relay",
+    "start_url": ".",
+    "scope": ".",
+    "display": "standalone",
+    "background_color": "#15172C",
+    "theme_color": "#15172C",
+    "description": "Ajan, PR, CI ve TestFlight akışı canlı ofis olarak.",
+    "lang": "tr",
+    "orientation": "any",
+    "prefer_related_applications": false,
+    "icons": [
+        {"src": "icons/Icon-192.png", "sizes": "192x192", "type": "image/png"},
+        {"src": "icons/Icon-512.png", "sizes": "512x512", "type": "image/png"},
+        {"src": "icons/Icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+        {"src": "icons/Icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+    ]
+}
