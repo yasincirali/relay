@@ -25,7 +25,13 @@ HOOK_TYPES = {
     "SessionEnd": "session.ended",
     "SubagentStart": "agent.started",
     "SubagentStop": "agent.stopped",
+    "PostToolUse": None,  # olay değil: oturumun hangi repoya girdiğini anlamak için
 }
+
+# Oturum başına hangi repolarda göründüğümüz. Proje thread'leri birden çok repolu klasörde
+# (/home/user) açılır; açılışta repo bilinmez. İlk Bash/Edit o repoya girince oturum o projede
+# "başladı" olur, kapanışta duyurulduğu her projede "bitti" olur (2026-12-04).
+STATE_DIR = os.path.join(os.path.expanduser("~"), ".claude", "relay-durum")
 
 
 def now():
@@ -49,7 +55,7 @@ def repo_name(cwd=None):
         return ""
 
 
-def post(events, cwd=None):
+def post(events, cwd=None, repo=None):
     url, token = os.environ.get("RELAY_URL", ""), os.environ.get("RELAY_BRIDGE_TOKEN", "")
     if not url.startswith("https://") and not url.startswith("http://localhost"):
         return None  # Yapılandırılmamış ya da https değil: hiçbir şey gönderme.
@@ -58,15 +64,50 @@ def post(events, cwd=None):
     req = urllib.request.Request(
         url.rstrip("/") + "/v1/ingest/bridge",
         data=json.dumps({"events": events}).encode(),
-        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "X-Relay-Repo": repo_name(cwd)},
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "X-Relay-Repo": repo or repo_name(cwd)},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=3) as r:
-        return json.loads(r.read() or b"{}")
+    try:
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return json.loads(r.read() or b"{}")
+    except Exception:
+        return None  # Ulaşılamayan sunucu oturumu bozmaz.
 
 
 def stable_id(*parts):
     return hashlib.sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:32]
+
+
+def _state(session):
+    path = os.path.join(STATE_DIR, hashlib.sha256(session.encode()).hexdigest()[:16] + ".json")
+    try:
+        with open(path) as f:
+            return path, json.load(f)
+    except Exception:
+        return path, {"repos": []}
+
+
+def _save(path, st):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(st, f)
+    except Exception:
+        pass
+
+
+def _hook_repo(data):
+    """Araç bir dosyaya dokunduysa o dosyanın reposu, yoksa oturumun o anki klasörü. Araç girdisinin yalnız yolu okunur."""
+    ti = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
+    p = ti.get("file_path") or ti.get("notebook_path")
+    if isinstance(p, str) and p:
+        d = os.path.dirname(p)
+        while d and not os.path.isdir(d):
+            d = os.path.dirname(d)
+        r = repo_name(d) if d else ""
+        if r:
+            return r
+    return repo_name(data.get("cwd"))
 
 
 def hook():
@@ -75,29 +116,54 @@ def hook():
     except Exception:
         return
     name = data.get("hook_event_name", "")
-    etype = HOOK_TYPES.get(name)
-    if not etype:
+    if name not in HOOK_TYPES:
         return
     session = str(data.get("session_id", ""))[:200]
-    actor = os.environ.get("RELAY_ACTOR", "claude")
-    # Alt ajan kimliği varsa aktör onunla ayrışır; yoksa ana oturumun aktörü.
+    # Her thread kendi karakteri: aktör oturumdan türer (RELAY_ACTOR verilmişse o).
+    actor = os.environ.get("RELAY_ACTOR") or ("claude-" + session[:6] if session else "claude")
     agent = data.get("agent_id") or data.get("agent_type")
     if agent and name.startswith("Subagent"):
         actor = f"{actor}/{str(agent)[:60]}"
-    meta = {}
-    if name == "SubagentStop" or name == "SessionEnd":
-        meta["outcome"] = "interrupted" if data.get("reason") in ("error", "interrupted") else "completed"
-    event = {
-        "schema_version": 1,
-        "source_event_id": stable_id(name, session, agent or "", data.get("source", "")),
-        "type": etype,
-        "occurred_at": now(),
-        "source_session_id": session or None,
-        "from_actor_id": actor,
-        "work_item_id": os.environ.get("RELAY_WORK_ITEM") or None,
-        "metadata": meta,
-    }
-    post([event], data.get("cwd"))
+    path, st = _state(session)
+    repo = _hook_repo(data)
+
+    def event(etype, r, meta=None):
+        return {
+            "schema_version": 1,
+            "source_event_id": stable_id(etype, session, agent or "", data.get("source", ""), r),
+            "type": etype,
+            "occurred_at": now(),
+            "source_session_id": session or None,
+            "from_actor_id": actor,
+            "work_item_id": os.environ.get("RELAY_WORK_ITEM") or None,
+            "metadata": meta or {},
+        }
+
+    def announce(r):
+        if r and r not in st["repos"]:
+            post([event("session.started", r)], repo=r)
+            st["repos"].append(r)
+        if r:
+            st["last"] = r
+
+    if name in ("SessionStart", "PostToolUse"):
+        announce(repo)
+        _save(path, st)
+        return
+    meta = {"outcome": "interrupted" if data.get("reason") in ("error", "interrupted") else "completed"} if name in ("SubagentStop", "SessionEnd") else {}
+    if name == "SessionEnd":
+        for r in st["repos"] or ([repo] if repo else []):
+            post([event("session.ended", r, meta)], repo=r)
+        try:
+            os.remove(path)
+        except Exception:
+            pass
+        return
+    target = repo or st.get("last")
+    if target:
+        post([event(HOOK_TYPES[name], target, meta)], repo=target)
+        st["last"] = target
+        _save(path, st)
 
 
 def signal(argv):
@@ -159,7 +225,7 @@ def signal(argv):
         "metadata": {k: v for k, v in meta.items() if v is not None},
     }
     res = post([event])
-    print(json.dumps(res or {"sent": False, "reason": "RELAY_URL/RELAY_BRIDGE_TOKEN yok"}, ensure_ascii=False))
+    print(json.dumps(res or {"sent": False, "reason": "RELAY_URL/RELAY_BRIDGE_TOKEN yok ya da sunucuya ulaşılamadı"}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

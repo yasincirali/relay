@@ -51,3 +51,4 @@ jobs:
       - run: python3 -m py_compile bridge/relay.py
       # Hook yapılandırılmamışken sessiz kalmalı ve oturumu bozmamalı.
       - run: echo '{"hook_event_name":"SessionStart","session_id":"x"}' | python3 bridge/relay.py hook
+      - run: python3 bridge/test_hook.py
