@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/browser.dart';
 import '../data/connection.dart';
 import '../data/models.dart';
 import '../data/source.dart';
@@ -50,8 +51,13 @@ class ConnectScreen extends ConsumerStatefulWidget {
 class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   late final _url = TextEditingController(text: defaultServerUrl());
   final _token = TextEditingController();
-  String? _error;
+  late String? _error = ref.read(connectionProvider.notifier).loginError;
   bool _busy = false;
+
+  /// Web'de uygulamayı servis eden sunucu GitHub ile girişi açtıysa birincil yol o (2026-12-04, akış A).
+  late final Future<bool> _github = canRedirect && defaultServerUrl().isNotEmpty
+      ? RelayApi(defaultServerUrl(), '').githubLogin().catchError((_) => false)
+      : Future.value(false);
 
   @override
   void dispose() {
@@ -108,6 +114,21 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                   Text('Ajanlarının, PR\'ların ve yayınların canlı ofisi. Sunucuna bağlan ya da örnek veriyle dene.',
                       style: t.bodyMedium?.copyWith(color: RC.textMuted)),
                   const SizedBox(height: RS.xl),
+                  FutureBuilder<bool>(
+                    future: _github,
+                    builder: (context, snap) => snap.data != true
+                        ? const SizedBox.shrink()
+                        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            FilledButton.icon(
+                              onPressed: _busy ? null : () => redirectTo('${defaultServerUrl()}/auth/github'),
+                              icon: const Icon(Icons.login_rounded),
+                              label: const Text('GitHub ile giriş yap'),
+                            ),
+                            const SizedBox(height: RS.lg),
+                            Text('ya da erişim anahtarıyla bağlan', style: t.bodySmall?.copyWith(color: RC.textMuted)),
+                            const SizedBox(height: RS.sm),
+                          ]),
+                  ),
                   TextField(
                     controller: _url,
                     keyboardType: TextInputType.url,

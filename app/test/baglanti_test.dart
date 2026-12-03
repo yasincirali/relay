@@ -137,4 +137,29 @@ void main() {
     expect(t.widget<ListTile>(find.widgetWithText(ListTile, 'Bildirimler')).enabled, isFalse);
     expect(find.text('Sunucuya bağlan'), findsOneWidget);
   });
+
+  testWidgets('Pano projeleri: sahip gizler, sunucuya hidden gider; sahip olmayan değiştiremez', (t) async {
+    final sent = <String>[];
+    final client = MockClient((r) async {
+      if (r.url.path == '/v1/me/projects') {
+        return _json({'projects': [
+          {'id': 'p1', 'name': 'Sandık', 'slug': 's', 'role': 'owner', 'open_decisions': 0, 'hidden': false},
+          {'id': 'p2', 'name': 'trading-bot', 'slug': 't', 'role': 'viewer', 'open_decisions': 0, 'hidden': true},
+        ]});
+      }
+      if (r.url.path == '/v1/auth/providers') return _json({'github': true, 'github_app': 'relay-abc'});
+      if (r.method == 'PUT') sent.add('${r.url.path} ${r.body}');
+      return http.Response('', 204);
+    });
+    await _pumpSheet(t, const BoardProjectsSheet(), client);
+    expect(find.text('Sandık'), findsOneWidget);
+    final switches = t.widgetList<SwitchListTile>(find.byType(SwitchListTile)).toList();
+    expect(switches[0].value, isTrue);
+    expect(switches[1].value, isFalse);
+    expect(switches[1].onChanged, isNull);
+    await t.tap(find.text('Sandık'));
+    await _settle(t);
+    expect(sent, ['/v1/projects/p1/visibility {"hidden":true}']);
+    expect(t.widget<SwitchListTile>(find.byType(SwitchListTile).first).value, isFalse);
+  });
 }

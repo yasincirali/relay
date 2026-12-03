@@ -164,6 +164,17 @@ class RelayApi {
   Future<List<ProjectSummary>> projects() async =>
       [for (final p in (await _send('GET', '/v1/me/projects'))['projects'] as List) ProjectSummary(p)];
 
+  Future<void> setHidden(String project, bool hidden) => _send('PUT', '/v1/projects/$project/visibility', body: {'hidden': hidden});
+
+  /// Sunucuda GitHub ile giriş açık mı (client id/secret tanımlı).
+  Future<bool> githubLogin() async => (await _send('GET', '/v1/auth/providers'))['github'] == true;
+
+  /// Kurulumdaki GitHub App'in adı ("Repo ekle" kurulum sayfası için); yoksa null.
+  Future<String?> githubApp() async => (await _send('GET', '/v1/auth/providers'))['github_app'] as String?;
+
+  /// GitHub dönüşündeki tek kullanımlık kodu oturum anahtarına çevirir.
+  Future<String> exchange(String code) async => (await _send('POST', '/v1/auth/exchange', body: {'code': code}))['token'] as String;
+
   /// Web Push açık mı ve VAPID açık anahtarı. Anahtarsız sunucuda bildirim satırı "kapalı" görünür.
   Future<String?> vapidKey() async {
     final j = await _send('GET', '/v1/push/config');

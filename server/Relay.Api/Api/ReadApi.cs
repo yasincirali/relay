@@ -27,7 +27,7 @@ public static class ReadApi
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var cmd = new NpgsqlCommand("""
             select p.id, p.name, p.slug, p.sprint_label, p.last_verified_at, m.role,
-              (select count(*) from decisions d where d.project_id = p.id and d.status = 'open') as open_decisions
+              (select count(*) from decisions d where d.project_id = p.id and d.status = 'open') as open_decisions, p.hidden
             from projects p join memberships m on m.workspace_id = p.workspace_id and m.user_id = @u
             order by p.name
             """, conn);
@@ -40,7 +40,7 @@ public static class ReadApi
                 ["id"] = r.GetGuid(0), ["name"] = r.GetString(1), ["slug"] = r.GetString(2),
                 ["sprint_label"] = r.IsDBNull(3) ? null : r.GetString(3),
                 ["last_verified_at"] = r.IsDBNull(4) ? null : r.GetFieldValue<DateTimeOffset>(4),
-                ["role"] = r.GetString(5), ["open_decisions"] = r.GetInt64(6),
+                ["role"] = r.GetString(5), ["open_decisions"] = r.GetInt64(6), ["hidden"] = r.GetBoolean(7),
             });
         return Results.Ok(new JsonObject { ["projects"] = list });
     }

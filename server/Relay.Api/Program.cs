@@ -120,11 +120,12 @@ app.MapPost("/v1/ingest/bridge", Bridge.IngestAsync).RequireRateLimiting("ingest
 app.MapGet("/v1/bridge/decisions", Bridge.PendingDecisionsAsync).RequireRateLimiting("ingest");
 app.MapPost("/v1/bridge/decisions/{id:guid}/forwarded", Bridge.ForwardedAsync).RequireRateLimiting("ingest");
 Setup.Map(app);
+GitHubLogin.Map(app);
 ReadApi.Map(app);
 WriteApi.Map(app);
 OpsApi.Map(app);
 // Web uygulamasının derin linkleri (/?project=...) index.html'e düşer; /v1 ve /healthz asla.
-app.MapFallbackToFile("{*path:regex(^(?!v1/|healthz|setup).*$)}", "index.html");
+app.MapFallbackToFile("{*path:regex(^(?!v1/|healthz|setup|auth/).*$)}", "index.html");
 
 app.Run();
 return 0;

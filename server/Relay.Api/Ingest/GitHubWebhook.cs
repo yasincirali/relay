@@ -65,7 +65,21 @@ public static class GitHubWebhook
                 cmd.Parameters.AddWithValue("r", r?["id"]?.ToString() ?? "");
                 await cmd.ExecuteNonQueryAsync(ct);
             }
+            // GitHub'da repo eklenince Relay'de proje kendiliğinden açılır (2026-12-04, akış A: "Repo ekle").
+            // Daha önce çıkarılmış repo eski projesine döner; yeni repo için proje commit'ten sonra açılır.
+            var added = new List<(string Id, string Name)>();
+            foreach (var r in root["repositories_added"] as JsonArray ?? new JsonArray())
+            {
+                var rid = r?["id"]?.ToString();
+                if (rid is null) continue;
+                await using var cmd = new NpgsqlCommand(
+                    "update project_sources set status = 'active' where integration_id = @i and source_ref = @r", conn, tx);
+                cmd.Parameters.AddWithValue("i", integrationId);
+                cmd.Parameters.AddWithValue("r", rid);
+                if (await cmd.ExecuteNonQueryAsync(ct) == 0) added.Add((rid, r!["name"]?.ToString() ?? rid));
+            }
             await tx.CommitAsync(ct);
+            if (added.Count > 0) await AddProjectsAsync(db, workspaceId, installationId, added, ct);
             return Results.Ok();
         }
         if (status != "active") { await tx.RollbackAsync(ct); return Results.Accepted(); }
@@ -159,6 +173,25 @@ public static class GitHubWebhook
             ms.Write(buf, 0, n);
         }
         return ms.ToArray();
+    }
+
+    static async Task AddProjectsAsync(NpgsqlDataSource db, Guid workspaceId, string installationId,
+        List<(string Id, string Name)> repos, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var ownerCmd = new NpgsqlCommand(
+            "select user_id from memberships where workspace_id = @w and role = 'owner' order by created_at limit 1", conn);
+        ownerCmd.Parameters.AddWithValue("w", workspaceId);
+        if (await ownerCmd.ExecuteScalarAsync(ct) is not Guid owner) return;
+        foreach (var (id, name) in repos)
+        {
+            var slug = Admin.Slug(name);
+            await using var taken = new NpgsqlCommand("select count(*) from projects where workspace_id = @w and slug = @s", conn);
+            taken.Parameters.AddWithValue("w", workspaceId);
+            taken.Parameters.AddWithValue("s", slug);
+            if ((long)(await taken.ExecuteScalarAsync(ct))! > 0) slug += "-" + id;
+            await Admin.CreateProjectAsync(db, owner, "-", Setup.Names.GetValueOrDefault(name, name), slug, null, installationId, id, null, workspaceId);
+        }
     }
 
     static async Task<(Guid, Guid, string)?> FindIntegrationAsync(NpgsqlConnection c, NpgsqlTransaction tx, string inst, CancellationToken ct)

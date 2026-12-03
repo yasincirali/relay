@@ -19,6 +19,12 @@ görmez, loglamaz; değerleri yalnız ilgili panelin secret alanına sen girersi
    Not: Render'ın ücretsiz PostgreSQL'i 30 gün sonra silinir; pilot iyi giderse ücretli plana geç ya da
    harici Postgres bağla (`ConnectionStrings__Relay`). Ücretsiz servis boştayken uyur, ilk istek ~30 sn sürer.
 
+   **GitHub ile giriş (yasin 4 Aralık, akış A).** Yeni kurulumda kendiliğinden açılır. 3 Aralık kurulumu için bir kez:
+   GitHub › Settings › Developer settings › GitHub Apps › Relay … › General: "Callback URL"e
+   `https://relay-pv28.onrender.com/auth/github/callback` ekle, Save; "Client ID"yi kopyala, "Generate a new client
+   secret" ile secret üret. Render › relay › Environment: `Relay__GitHub__ClientId`, `Relay__GitHub__ClientSecret` → Save.
+   Giriş çalışınca `Relay__Auth__JwtSecret` için Render'da "Generate" de: kurulum sayfasındaki 1 yıllık anahtar geçersizleşir.
+
    Elle kurulum (Render dışı) yine mümkün: `ConnectionStrings__Relay`, `Relay__Auth__JwtSecret`,
    `Relay__SetupKey`, `Relay__MigrateOnStart=true` ile Docker imajını çalıştır, sonra 3. adımdan devam et.
    Tek proje eklemek için eski yol: `dotnet Relay.Api.dll bootstrap --owner <uuid> --project ... --github-installation <id> --repo-id <id>`.

@@ -20,7 +20,7 @@ namespace Relay.Api;
 /// </summary>
 public static class Setup
 {
-    static readonly Dictionary<string, string> Names = new()
+    internal static readonly Dictionary<string, string> Names = new()
     {
         ["sandikapp"] = "Sandık", ["birdie-smash"] = "Birdie Smash", ["piggy-crew"] = "Harçlıklarım",
         ["warranty-vault"] = "Rafım", ["kepler-drift"] = "Kepler Drift", ["murphysoft"] = "Murphysoft", ["relay"] = "Relay",
@@ -51,7 +51,7 @@ public static class Setup
         return await cmd.ExecuteScalarAsync(ct) as string;
     }
 
-    static async Task SetAsync(NpgsqlDataSource db, string key, string? value)
+    internal static async Task SetAsync(NpgsqlDataSource db, string key, string? value)
     {
         await using var cmd = db.CreateCommand(value is null
             ? "delete from relay_settings where key = $1"
@@ -94,7 +94,7 @@ public static class Setup
         return await cmd.ExecuteNonQueryAsync() == 1;
     }
 
-    static string BaseUrl(HttpRequest req, IConfiguration cfg) =>
+    internal static string BaseUrl(HttpRequest req, IConfiguration cfg) =>
         (cfg["Relay:PublicUrl"] ?? Environment.GetEnvironmentVariable("RENDER_EXTERNAL_URL") ?? $"{req.Scheme}://{req.Host}").TrimEnd('/');
 
     static IResult Page(string title, string body) => Results.Content($$"""
@@ -122,6 +122,8 @@ public static class Setup
             url = b,
             hook_attributes = new { url = $"{b}/v1/webhooks/github", active = true },
             redirect_url = $"{b}/setup/github/callback",
+            // GitHub ile giriş (2026-12-04) aynı uygulamanın OAuth'u; dönüş adresi baştan kayıtlı olsun.
+            callback_urls = new[] { $"{b}/auth/github/callback" },
             setup_url = $"{b}/setup/installed",
             setup_on_update = false,
             @public = false,
@@ -148,6 +150,9 @@ public static class Setup
         var app = (await res.Content.ReadFromJsonAsync<JsonObject>())!;
         await SetAsync(db, "github_app_id", app["id"]!.ToString());
         await SetAsync(db, "github_app_slug", app["slug"]!.ToString());
+        // GitHub ile giriş için; ortamda Relay:GitHub:ClientId/ClientSecret varsa onlar kazanır.
+        await SetAsync(db, "github_client_id", app["client_id"]?.ToString());
+        await SetAsync(db, "github_client_secret", app["client_secret"]?.ToString());
         await SetAsync(db, "github_webhook_secret", app["webhook_secret"]!.ToString());
         await SetAsync(db, "github_app_pem", app["pem"]!.ToString());
         return Results.Redirect($"https://github.com/apps/{Uri.EscapeDataString(app["slug"]!.ToString())}/installations/new?state={state}");
