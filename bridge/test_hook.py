@@ -37,4 +37,17 @@ want = [("alfa", "session.started", "claude-oturum"), ("alfa", "agent.started", 
         ("beta", "session.ended", "claude-oturum")]
 assert got == want, got
 assert not os.listdir(os.path.join(home, ".claude", "relay-durum")), "kapanışta durum silinmeli"
+# Anahtarsız: hesap kimliğinin hash'i gider, ham kimlik gitmez.
+seen = []
+class H2(H):
+    def do_POST(self):
+        seen.append(dict(self.headers)); H.do_POST(self)
+srv2 = http.server.HTTPServer(("127.0.0.1", 0), H2)
+threading.Thread(target=srv2.serve_forever, daemon=True).start()
+env.update(RELAY_URL=f"http://localhost:{srv2.server_port}", CLAUDE_CODE_ACCOUNT_UUID="hesap-123")
+env.pop("RELAY_BRIDGE_TOKEN")
+hook(hook_event_name="PostToolUse", session_id="oturum43", cwd=os.path.join(home, "alfa"), tool_input={})
+srv2.shutdown()
+assert len(seen) == 1 and "Authorization" not in seen[0] and len(seen[0]["X-Relay-Client"]) == 64, seen
+assert "hesap-123" not in json.dumps(seen)
 print("ok")

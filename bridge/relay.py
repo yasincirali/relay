@@ -9,7 +9,7 @@ Karar kaydı (2026-12-02):
 - Hook hiçbir zaman oturumu bozmaz: hata sessizce yutulur, çıkış kodu 0, zaman aşımı 3 sn.
 - source_event_id deterministik: aynı hook iki kez koşarsa sunucu tek olay yazar.
 
-Ortam: RELAY_URL (https), RELAY_BRIDGE_TOKEN (tek proje ya da çalışma alanı token'ı), RELAY_ACTOR (ör. developer_efe).
+Ortam: RELAY_URL (https), RELAY_BRIDGE_TOKEN (tek proje ya da çalışma alanı token'ı; yoksa onayla eşleştirme), RELAY_ACTOR (ör. developer_efe).
 Çalışma alanı token'ında proje, oturumun reposundan bulunur (X-Relay-Repo; RELAY_REPO ya da git remote adı, 2026-12-04).
 """
 import hashlib
@@ -55,16 +55,28 @@ def repo_name(cwd=None):
         return ""
 
 
+def client_id():
+    """Anahtarsız istemci kimliği: RELAY_CLIENT_ID, yoksa Claude hesabının kimliği. Gizli değildir (karar 0006)."""
+    return os.environ.get("RELAY_CLIENT_ID") or os.environ.get("CLAUDE_CODE_ACCOUNT_UUID") or ""
+
+
 def post(events, cwd=None, repo=None):
     url, token = os.environ.get("RELAY_URL", ""), os.environ.get("RELAY_BRIDGE_TOKEN", "")
     if not url.startswith("https://") and not url.startswith("http://localhost"):
         return None  # Yapılandırılmamış ya da https değil: hiçbir şey gönderme.
-    if not token:
+    headers = {"Content-Type": "application/json", "X-Relay-Repo": repo or repo_name(cwd)}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    elif client_id():
+        # Anahtarsız eşleştirme (akış A): sahip Relay'de bir kez onaylar. Ham hesap kimliği gönderilmez, hash'i gider.
+        headers["X-Relay-Client"] = hashlib.sha256(("relay-client:" + client_id()).encode()).hexdigest()
+        headers["X-Relay-Client-Label"] = "Claude (bulut)" if os.environ.get("CLAUDE_CODE_REMOTE") else "Claude Code"
+    else:
         return None
     req = urllib.request.Request(
         url.rstrip("/") + "/v1/ingest/bridge",
         data=json.dumps({"events": events}).encode(),
-        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "X-Relay-Repo": repo or repo_name(cwd)},
+        headers=headers,
         method="POST",
     )
     try:

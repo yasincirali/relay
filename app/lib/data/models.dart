@@ -358,6 +358,17 @@ class ProjectSummary {
   bool get hidden => json['hidden'] == true;
 }
 
+/// Anahtarsız bağlanan yapay zekâ istemcisi (akış A): bekleyen ya da onaylı.
+class BridgeClient {
+  BridgeClient(this.json);
+  final Json json;
+  String get id => json['id'].toString();
+  String get label => json['label'] ?? 'Yapay zekâ istemcisi';
+  String? get repo => json['repo'];
+  bool get pending => json['status'] == 'pending';
+  DateTime? get lastSeen => DateTime.tryParse(json['last_seen']?.toString() ?? '')?.toLocal();
+}
+
 /// Projeye bağlı veri kaynağı (GitHub, Claude köprüsü, CI manifesti, Codex, Apple, Relay).
 class SourceInfo {
   SourceInfo(this.json);

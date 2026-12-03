@@ -23,6 +23,9 @@ public static class OpsApi
         g.MapGet("/projects/{id:guid}/sources", SourcesAsync);
         g.MapPut("/projects/{id:guid}/visibility", VisibilityAsync);
         g.MapDelete("/projects/{id:guid}", ArchiveAsync);
+        g.MapGet("/projects/{id:guid}/clients", ClientsAsync);
+        g.MapPost("/projects/{id:guid}/clients/{client:guid}/approve", (Guid id, Guid client, ClaimsPrincipal u, NpgsqlDataSource db, CancellationToken ct) => ClientActionAsync(id, client, true, u, db, ct));
+        g.MapPost("/projects/{id:guid}/clients/{client:guid}/revoke", (Guid id, Guid client, ClaimsPrincipal u, NpgsqlDataSource db, CancellationToken ct) => ClientActionAsync(id, client, false, u, db, ct));
         g.MapPost("/projects/{id:guid}/workspace-bridge-token", WorkspaceTokenAsync);
         g.MapPost("/projects/{id:guid}/sources/{integration:guid}/revoke", RevokeSourceAsync);
         g.MapGet("/projects/{id:guid}/dead-letters", DeadLettersAsync);
@@ -176,6 +179,44 @@ public static class OpsApi
         cmd.Parameters.AddWithValue("p", id);
         await cmd.ExecuteNonQueryAsync(ct);
         return Results.NoContent();
+    }
+
+    /// <summary>Çalışma alanının yapay zekâ istemcileri (bekleyen + onaylı), yalnız sahip. İstemci kimliği dönmez.</summary>
+    static async Task<IResult> ClientsAsync(Guid id, ClaimsPrincipal user, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (Authz.UserId(user) is not { } uid) return Results.Unauthorized();
+        await using var conn = await db.OpenConnectionAsync(ct);
+        var access = await Authz.ProjectAsync(conn, uid, id, ct: ct);
+        if (access is null) return Results.NotFound();
+        if (access.Role != "owner") return Results.Forbid();
+        await using var cmd = new NpgsqlCommand("""
+            select c.id, c.label, c.last_repo, c.status, c.first_seen, c.last_seen from bridge_clients c
+            join projects p on p.workspace_id = c.workspace_id and p.id = @p
+            where c.status in ('pending','approved') order by c.status desc, c.last_seen desc
+            """, conn);
+        cmd.Parameters.AddWithValue("p", id);
+        var list = new JsonArray();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            list.Add(new JsonObject
+            {
+                ["id"] = r.GetGuid(0), ["label"] = r.GetString(1), ["repo"] = r.IsDBNull(2) ? null : r.GetString(2),
+                ["status"] = r.GetString(3), ["first_seen"] = r.GetFieldValue<DateTimeOffset>(4), ["last_seen"] = r.GetFieldValue<DateTimeOffset>(5),
+            });
+        return Results.Ok(new JsonObject { ["clients"] = list });
+    }
+
+    static async Task<IResult> ClientActionAsync(Guid id, Guid client, bool approve, ClaimsPrincipal user, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (Authz.UserId(user) is not { } uid) return Results.Unauthorized();
+        await using var conn = await db.OpenConnectionAsync(ct);
+        var access = await Authz.ProjectAsync(conn, uid, id, ct: ct);
+        if (access is null) return Results.NotFound();
+        if (access.Role != "owner") return Results.Forbid();
+        var ok = approve
+            ? await Ingest.Bridge.ApproveClientAsync(conn, access.WorkspaceId, client, ct)
+            : await Ingest.Bridge.RevokeClientAsync(conn, access.WorkspaceId, client, ct);
+        return ok ? Results.NoContent() : Results.NotFound();
     }
 
     /// <summary>Repoyu Relay'den kaldırır (yalnız sahip): proje arşivlenir, kaynakları durur, geçmiş silinmez.</summary>
