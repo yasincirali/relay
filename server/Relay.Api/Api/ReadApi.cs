@@ -29,6 +29,7 @@ public static class ReadApi
             select p.id, p.name, p.slug, p.sprint_label, p.last_verified_at, m.role,
               (select count(*) from decisions d where d.project_id = p.id and d.status = 'open') as open_decisions, p.hidden
             from projects p join memberships m on m.workspace_id = p.workspace_id and m.user_id = @u
+            where p.archived_at is null
             order by p.name
             """, conn);
         cmd.Parameters.AddWithValue("u", uid);

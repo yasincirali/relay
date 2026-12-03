@@ -52,13 +52,102 @@ public static class Bridge
         if (string.IsNullOrEmpty(repo) || repo.Length > 100) return null;
         await using var cmd = new NpgsqlCommand("""
             select i.workspace_id, i.id, p.id from integrations i
-            join projects p on p.workspace_id = i.workspace_id and p.slug = @s
+            join projects p on p.workspace_id = i.workspace_id and p.slug = @s and p.archived_at is null
             where i.token_hash = @h and i.status = 'active' and i.kind = 'claude_bridge' and i.external_id = 'workspace'
             """, conn, tx);
         cmd.Parameters.AddWithValue("h", hash);
         cmd.Parameters.AddWithValue("s", Admin.Slug(repo));
         await using var r = await cmd.ExecuteReaderAsync(ct);
         return await r.ReadAsync(ct) ? new BridgeAuth(r.GetGuid(0), r.GetGuid(1), "claude_bridge", r.GetGuid(2)) : null;
+    }
+
+    public sealed record ClientHello(byte[] Hash, string Label, string Repo);
+
+    /// <summary>Anahtarsız istemci başlıkları: X-Relay-Client (64 hex), X-Relay-Repo, isteğe bağlı X-Relay-Client-Label.</summary>
+    public static ClientHello? ClientHeaders(HttpRequest req)
+    {
+        if (req.Headers.Authorization.Count > 0) return null;
+        var id = req.Headers["X-Relay-Client"].ToString();
+        var repo = req.Headers["X-Relay-Repo"].ToString();
+        if (id.Length != 64 || !id.All(Uri.IsHexDigit) || repo.Length is 0 or > 100) return null;
+        var label = req.Headers["X-Relay-Client-Label"].ToString();
+        label = label.Length is > 0 and <= 60 ? label : "Yapay zekâ istemcisi";
+        return new ClientHello(Hash(id.ToLowerInvariant()), label, repo);
+    }
+
+    /// <summary>Onaylı istemci: repo adına uyan projenin çalışma alanında onaylanmışsa o projeye yazar.</summary>
+    static async Task<BridgeAuth?> ClientAuthAsync(HttpRequest req, NpgsqlConnection conn, NpgsqlTransaction? tx, CancellationToken ct)
+    {
+        if (ClientHeaders(req) is not { } ch) return null;
+        await using var cmd = new NpgsqlCommand("""
+            select p.workspace_id, c.integration_id, p.id from projects p
+            join bridge_clients c on c.workspace_id = p.workspace_id and c.client_hash = @h and c.status = 'approved'
+            join integrations i on i.id = c.integration_id and i.status = 'active'
+            where p.slug = @s and p.archived_at is null
+            limit 1
+            """, conn, tx);
+        cmd.Parameters.AddWithValue("h", ch.Hash);
+        cmd.Parameters.AddWithValue("s", Admin.Slug(ch.Repo));
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct)) return null;
+        var a = new BridgeAuth(r.GetGuid(0), r.GetGuid(1), "claude_bridge", r.GetGuid(2));
+        await r.CloseAsync();
+        await using var seen = new NpgsqlCommand("update bridge_clients set last_seen = now(), last_repo = @r where client_hash = @h and workspace_id = @w", conn, tx);
+        seen.Parameters.AddWithValue("r", ch.Repo);
+        seen.Parameters.AddWithValue("h", ch.Hash);
+        seen.Parameters.AddWithValue("w", a.WorkspaceId);
+        await seen.ExecuteNonQueryAsync(ct);
+        return a;
+    }
+
+    /// <summary>Repo bir projeye uyuyorsa o çalışma alanına onay bekleyen istemci yazar. Reddedilmiş istemci yeniden sormaz;
+    /// bir çalışma alanında en çok 20 bekleyen olur ki rastgele istekler listeyi doldurmasın.</summary>
+    static async Task<bool> RecordPendingAsync(NpgsqlDataSource db, ClientHello ch, CancellationToken ct)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            insert into bridge_clients(workspace_id, client_hash, label, last_repo)
+            select distinct p.workspace_id, @h, @l, @r from projects p
+            where p.slug = @s and p.archived_at is null
+              and (select count(*) from bridge_clients b where b.workspace_id = p.workspace_id and b.status = 'pending') < 20
+            on conflict (workspace_id, client_hash) do update set last_seen = now(), last_repo = excluded.last_repo, label = excluded.label
+              where bridge_clients.status = 'pending'
+            """, conn);
+        cmd.Parameters.AddWithValue("h", ch.Hash);
+        cmd.Parameters.AddWithValue("l", ch.Label);
+        cmd.Parameters.AddWithValue("r", ch.Repo);
+        cmd.Parameters.AddWithValue("s", Admin.Slug(ch.Repo));
+        return await cmd.ExecuteNonQueryAsync(ct) > 0;
+    }
+
+    /// <summary>Bekleyen istemciyi onaylar: istemciye özel claude_bridge entegrasyonu açılır (iptal edilebilir).</summary>
+    public static async Task<bool> ApproveClientAsync(NpgsqlConnection conn, Guid workspaceId, Guid clientId, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            with c as (select id, client_hash from bridge_clients where id = @c and workspace_id = @w),
+            i as (
+              insert into integrations(workspace_id, kind, external_id, token_hash)
+              select @w, 'claude_bridge', 'client:' || c.id, c.client_hash from c
+              on conflict (workspace_id, kind, external_id) do update set status = 'active', revoked_at = null
+              returning id)
+            update bridge_clients set status = 'approved', integration_id = (select id from i) where id = @c and workspace_id = @w
+            """, conn);
+        cmd.Parameters.AddWithValue("c", clientId);
+        cmd.Parameters.AddWithValue("w", workspaceId);
+        return await cmd.ExecuteNonQueryAsync(ct) > 0;
+    }
+
+    /// <summary>İstemciyi kaldırır ya da bekleyeni reddeder: entegrasyon iptal, istemci bir daha sormaz.</summary>
+    public static async Task<bool> RevokeClientAsync(NpgsqlConnection conn, Guid workspaceId, Guid clientId, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            update integrations set status = 'revoked', revoked_at = now()
+              where id = (select integration_id from bridge_clients where id = @c and workspace_id = @w);
+            update bridge_clients set status = 'revoked' where id = @c and workspace_id = @w;
+            """, conn);
+        cmd.Parameters.AddWithValue("c", clientId);
+        cmd.Parameters.AddWithValue("w", workspaceId);
+        return await cmd.ExecuteNonQueryAsync(ct) > 0;
     }
 
     /// <summary>Çalışma alanı köprü token'ını üretir ya da yeniler; eskisi o anda geçersizleşir. Düz token yalnız dönüşte.</summary>
@@ -85,8 +174,13 @@ public static class Bridge
 
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
-        var auth = await AuthenticateAsync(req, conn, tx, ct);
-        if (auth is null) return Results.Unauthorized();
+        var auth = await AuthenticateAsync(req, conn, tx, ct) ?? await ClientAuthAsync(req, conn, tx, ct);
+        if (auth is null)
+        {
+            // Tanınmayan istemci: olay yazılmaz, sahibin onayına düşer (akış A).
+            if (ClientHeaders(req) is { } ch && await RecordPendingAsync(db, ch, ct)) return Results.Accepted(value: new { pending = true });
+            return Results.Unauthorized();
+        }
 
         List<EventInput> events;
         try { events = Parse(body); }

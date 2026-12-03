@@ -9,6 +9,7 @@ import 'package:relay/data/connection.dart';
 import 'package:relay/data/source.dart';
 import 'package:relay/main.dart';
 import 'package:relay/theme.dart';
+import 'package:relay/widgets/connect_sheet.dart';
 import 'package:relay/widgets/project_menu.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -179,5 +180,73 @@ void main() {
     await _settle(t);
     expect(find.text('tok2'), findsOneWidget);
     expect(find.text('tok1'), findsNothing);
+  });
+
+  testWidgets('Pano projeleri: sahip repoyu onayla kaldırır, sahip olmayana düğme yok', (t) async {
+    final sent = <String>[];
+    final client = MockClient((r) async {
+      if (r.url.path == '/v1/me/projects') {
+        return _json({'projects': [
+          {'id': 'p1', 'name': 'Sandık', 'slug': 's', 'role': 'owner', 'open_decisions': 0, 'hidden': false},
+          {'id': 'p2', 'name': 'trading-bot', 'slug': 't', 'role': 'viewer', 'open_decisions': 0, 'hidden': false},
+        ]});
+      }
+      if (r.url.path == '/v1/auth/providers') return _json({'github': true, 'github_app': 'relay-abc'});
+      if (r.method == 'DELETE') sent.add(r.url.path);
+      return http.Response('', 204);
+    });
+    await _pumpSheet(t, const BoardProjectsSheet(), client);
+    expect(find.byTooltip('trading-bot reposunu kaldır'), findsNothing);
+    final del = find.byTooltip('Sandık reposunu kaldır');
+    expect(t.getSize(del).height, greaterThanOrEqualTo(44));
+    await t.tap(del);
+    await _settle(t);
+    await t.tap(find.text('Vazgeç'));
+    await _settle(t);
+    expect(sent, isEmpty);
+    await t.tap(del);
+    await _settle(t);
+    await t.tap(find.text('Kaldır'));
+    await _settle(t);
+    expect(sent, ['/v1/projects/p1']);
+    expect(find.text('Sandık'), findsNothing);
+  });
+
+  testWidgets('Bağla: bekleyen istemci onaylanır, onaylı istemci sorularak kaldırılır', (t) async {
+    final sent = <String>[];
+    var approved = false;
+    final client = MockClient((r) async {
+      if (r.url.path == '/v1/me/projects') {
+        return _json({'projects': [{'id': 'p1', 'name': 'Sandık', 'slug': 's', 'role': 'owner', 'open_decisions': 0, 'hidden': false}]});
+      }
+      if (r.url.path == '/v1/projects/p1/clients') {
+        return _json({'clients': [
+          {'id': 'c1', 'label': 'Claude (bulut)', 'repo': 'sandikapp', 'status': approved ? 'approved' : 'pending', 'first_seen': '2026-12-04T00:00:00Z', 'last_seen': '2026-12-04T00:00:00Z'},
+        ]});
+      }
+      if (r.url.path == '/v1/auth/providers') return _json({'github': true, 'github_app': null});
+      if (r.method == 'POST') {
+        sent.add(r.url.path);
+        if (r.url.path.endsWith('/approve')) approved = true;
+      }
+      return http.Response('', 204);
+    });
+    await _pumpSheet(t, const ConnectSheet(), client);
+    expect(find.text('Claude (bulut) bağlanmak istiyor'), findsOneWidget);
+    expect(t.getSize(find.widgetWithText(FilledButton, 'Onayla')).height, greaterThanOrEqualTo(44));
+    await t.tap(find.text('Onayla'));
+    await _settle(t);
+    expect(sent, ['/v1/projects/p1/clients/c1/approve']);
+    expect(find.text('Claude (bulut)'), findsOneWidget);
+    await t.tap(find.text('Kaldır'));
+    await _settle(t);
+    await t.tap(find.text('Vazgeç'));
+    await _settle(t);
+    expect(sent.length, 1);
+    await t.tap(find.text('Kaldır'));
+    await _settle(t);
+    await t.tap(find.widgetWithText(TextButton, 'Kaldır'));
+    await _settle(t);
+    expect(sent.last, '/v1/projects/p1/clients/c1/revoke');
   });
 }

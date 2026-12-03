@@ -170,6 +170,17 @@ class RelayApi {
   Future<String> workspaceBridgeToken(String project) async =>
       (await _send('POST', '/v1/projects/$project/workspace-bridge-token'))['token'] as String;
 
+  /// Repoyu Relay'den kaldırır (yalnız sahip). Geçmiş silinmez; GitHub'dan yeniden eklenirse proje geri gelir.
+  Future<void> archiveProject(String project) => _send('DELETE', '/v1/projects/$project');
+
+  /// Çalışma alanının yapay zekâ istemcileri (yalnız sahip; proje kimliği çalışma alanını gösterir).
+  Future<List<BridgeClient>> clients(String project) async =>
+      [for (final j in (await _send('GET', '/v1/projects/$project/clients'))['clients'] as List) BridgeClient(j as Json)];
+
+  /// Bekleyen istemciyi onaylar ya da istemciyi kaldırır/reddeder.
+  Future<void> clientAction(String project, String client, {required bool approve}) =>
+      _send('POST', '/v1/projects/$project/clients/$client/${approve ? 'approve' : 'revoke'}');
+
   /// Sunucuda GitHub ile giriş açık mı (client id/secret tanımlı).
   Future<bool> githubLogin() async => (await _send('GET', '/v1/auth/providers'))['github'] == true;
 

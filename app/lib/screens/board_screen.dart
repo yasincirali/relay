@@ -7,6 +7,7 @@ import '../data/sync.dart';
 import '../data/source.dart';
 import '../labels.dart';
 import '../theme.dart';
+import '../widgets/connect_sheet.dart';
 import '../widgets/office_stage.dart';
 
 /// Pano satırı: proje özeti + o projenin sunucu anlık görüntüsü (alınamadıysa null).
@@ -91,6 +92,14 @@ class BoardScreen extends ConsumerWidget {
                   child: Text('Örnek veri', style: t.labelSmall?.copyWith(color: RC.lavender)),
                 ),
               ),
+            // Bağlama gizli menüde değil, açılış ekranında (yasin 2026-12-04: "ux olarak kolaylık sunmalıyız").
+            if (ref.watch(apiProvider) != null)
+              FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(minimumSize: const Size(RS.minTouch, RS.minTouch)),
+                icon: const Icon(Icons.link_rounded),
+                label: const Text('Bağla'),
+                onPressed: () => showConnectSheet(context),
+              ),
           ]),
           const SizedBox(height: RS.xs),
           Text(
@@ -98,6 +107,7 @@ class BoardScreen extends ConsumerWidget {
             style: t.bodyMedium?.copyWith(color: RC.textMuted),
           ),
           const SizedBox(height: RS.lg),
+          const PendingClientsBanner(),
           ...board.when(
             loading: () => [
               const Center(

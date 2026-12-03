@@ -415,6 +415,7 @@ class BoardProjectsSheet extends ConsumerStatefulWidget {
 class _BoardProjectsSheetState extends ConsumerState<BoardProjectsSheet> {
   List<ProjectSummary>? _list;
   String? _app, _error;
+  bool _removedAny = false;
   final _hidden = <String, bool>{};
 
   @override
@@ -433,6 +434,29 @@ class _BoardProjectsSheetState extends ConsumerState<BoardProjectsSheet> {
       ref.invalidate(boardProvider);
     } catch (_) {
       if (mounted) setState(() { _hidden.remove(p.id); _error = 'Kaydedilemedi. Bu ayarı yalnız sahip değiştirebilir.'; });
+    }
+  }
+
+  /// Kaldırma geri alınabilir (GitHub'dan repo yeniden eklenince döner) ama listeden düşürdüğü için önce sorulur.
+  Future<void> _remove(ProjectSummary p) async {
+    final ok = await showAdaptiveDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog.adaptive(
+        title: Text('${p.name} kaldırılsın mı?'),
+        content: const Text('Proje Relay\'den kalkar ve yeni olay yazılmaz. Geçmiş silinmez; repoyu GitHub\'dan yeniden eklersen geri gelir.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Vazgeç')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Kaldır', style: TextStyle(color: RC.danger))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ref.read(apiProvider)!.archiveProject(p.id);
+      ref.invalidate(boardProvider);
+      if (mounted) setState(() { _list = _list?.where((x) => x.id != p.id).toList(); _removedAny = true; });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Kaldırılamadı. Bunu yalnız sahip yapabilir.');
     }
   }
 
@@ -464,9 +488,25 @@ class _BoardProjectsSheetState extends ConsumerState<BoardProjectsSheet> {
               subtitle: Text(p.role == 'owner' ? 'Sahip' : 'Yalnız sahip değiştirebilir'),
               value: !(_hidden[p.id] ?? p.hidden),
               onChanged: p.role == 'owner' ? (v) => _toggle(p, v) : null,
+              secondary: p.role == 'owner'
+                  ? IconButton(
+                      tooltip: '${p.name} reposunu kaldır',
+                      constraints: const BoxConstraints(minWidth: RS.minTouch, minHeight: RS.minTouch),
+                      icon: const Icon(Icons.delete_outline_rounded, color: RC.textMuted),
+                      onPressed: () => _remove(p),
+                    )
+                  : null,
             ),
           if (_app != null && canRedirect) ...[
             const Divider(),
+            if (_removedAny)
+              ListTile(
+                minTileHeight: RS.minTouch,
+                leading: const Icon(Icons.lock_reset_rounded),
+                title: const Text('GitHub erişimini de kaldır'),
+                subtitle: const Text('Relay\'in kaldırdığın repoyu hiç okumaması için GitHub\'da seçimden çıkar'),
+                onTap: () => redirectTo('https://github.com/apps/${Uri.encodeComponent(_app!)}/installations/new'),
+              ),
             ListTile(
               minTileHeight: RS.minTouch,
               leading: const Icon(Icons.add_rounded),
