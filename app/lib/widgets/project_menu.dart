@@ -61,6 +61,14 @@ class _ProjectMenu extends ConsumerWidget {
           ),
           ListTile(
             minTileHeight: RS.minTouch,
+            leading: const Icon(Icons.smart_toy_outlined),
+            title: const Text('Ajan köprüsü'),
+            subtitle: const Text('Claude oturumlarını ofiste karakter olarak göster'),
+            enabled: api != null && c?.projectId != null,
+            onTap: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const BridgeTokenSheet()),
+          ),
+          ListTile(
+            minTileHeight: RS.minTouch,
             leading: const Icon(Icons.notifications_outlined),
             title: const Text('Bildirimler'),
             subtitle: const Text('Karar ve demo; isteğe bağlı CI hatası'),
@@ -467,6 +475,87 @@ class _BoardProjectsSheetState extends ConsumerState<BoardProjectsSheet> {
               onTap: () => redirectTo('https://github.com/apps/${Uri.encodeComponent(_app!)}/installations/new'),
             ),
           ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// Bulut ortamına girilecek tek köprü anahtarı. Anahtar sunucuda hash'lenir; burada bir kez görünür, yenileyince eskisi durur.
+class BridgeTokenSheet extends ConsumerStatefulWidget {
+  const BridgeTokenSheet({super.key});
+  @override
+  ConsumerState<BridgeTokenSheet> createState() => _BridgeTokenSheetState();
+}
+
+class _BridgeTokenSheetState extends ConsumerState<BridgeTokenSheet> {
+  String? _token, _error;
+  bool _busy = false;
+
+  Future<void> _rotate() async {
+    final c = ref.read(connectionProvider);
+    setState(() { _busy = true; _error = null; });
+    try {
+      final tok = await ref.read(apiProvider)!.workspaceBridgeToken(c!.projectId!);
+      if (mounted) setState(() => _token = tok);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Anahtar üretilemedi. Bunu yalnız sahip yapabilir.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final c = ref.watch(connectionProvider);
+    final tok = _token;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(RS.lg, RS.md, RS.lg, RS.lg),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Ajan köprüsü', style: t.titleMedium?.copyWith(color: RC.text)),
+          const SizedBox(height: RS.xs),
+          Text('Bulut ortamına RELAY_URL ve RELAY_BRIDGE_TOKEN olarak gir. Her repodaki Claude oturumu kendi projesinde görünür.',
+              style: t.bodySmall?.copyWith(color: RC.textMuted)),
+          const SizedBox(height: RS.md),
+          if (c != null && c.baseUrl.isNotEmpty) ...[
+            Text('RELAY_URL', style: t.labelMedium?.copyWith(color: RC.textMuted)),
+            SelectableText(c.baseUrl, style: t.bodyMedium?.copyWith(color: RC.text)),
+            const SizedBox(height: RS.sm),
+          ],
+          if (tok != null) ...[
+            Text('RELAY_BRIDGE_TOKEN (yalnız şimdi görünür)', style: t.labelMedium?.copyWith(color: RC.textMuted)),
+            SelectableText(tok, style: t.bodyMedium?.copyWith(color: RC.text)),
+            const SizedBox(height: RS.sm),
+            Semantics(
+              button: true,
+              label: 'Anahtarı kopyala',
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(RS.minTouch, RS.minTouch)),
+                icon: const Icon(Icons.copy_rounded),
+                label: const Text('Kopyala'),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: tok));
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('Kopyalandı')));
+                },
+              ),
+            ),
+            const SizedBox(height: RS.sm),
+          ],
+          if (_error != null)
+            Semantics(liveRegion: true, child: Text(_error!, style: t.bodyMedium?.copyWith(color: RC.danger))),
+          const SizedBox(height: RS.sm),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(RS.minTouch)),
+            onPressed: _busy ? null : _rotate,
+            child: Text(tok == null ? 'Anahtar üret' : 'Yenile (eskisi durur)'),
+          ),
+          if (tok == null)
+            Padding(
+              padding: const EdgeInsets.only(top: RS.xs),
+              child: Text('Daha önce ürettiysen yenisi eskisini durdurur.', style: t.bodySmall?.copyWith(color: RC.textMuted)),
+            ),
         ]),
       ),
     );

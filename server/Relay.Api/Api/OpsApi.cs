@@ -22,6 +22,7 @@ public static class OpsApi
         g.MapDelete("/me/projects/{id:guid}/notifications", DeleteNotificationsAsync);
         g.MapGet("/projects/{id:guid}/sources", SourcesAsync);
         g.MapPut("/projects/{id:guid}/visibility", VisibilityAsync);
+        g.MapPost("/projects/{id:guid}/workspace-bridge-token", WorkspaceTokenAsync);
         g.MapPost("/projects/{id:guid}/sources/{integration:guid}/revoke", RevokeSourceAsync);
         g.MapGet("/projects/{id:guid}/dead-letters", DeadLettersAsync);
         g.MapPost("/projects/{id:guid}/dead-letters/requeue", RequeueAsync);
@@ -174,6 +175,17 @@ public static class OpsApi
         cmd.Parameters.AddWithValue("p", id);
         await cmd.ExecuteNonQueryAsync(ct);
         return Results.NoContent();
+    }
+
+    /// <summary>Projenin çalışma alanı için tek köprü token'ı üretir/yeniler (yalnız sahip). Token yalnız bu yanıtta görünür.</summary>
+    static async Task<IResult> WorkspaceTokenAsync(Guid id, ClaimsPrincipal user, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (Authz.UserId(user) is not { } uid) return Results.Unauthorized();
+        await using var conn = await db.OpenConnectionAsync(ct);
+        var access = await Authz.ProjectAsync(conn, uid, id, ct: ct);
+        if (access is null) return Results.NotFound();
+        if (access.Role != "owner") return Results.Forbid();
+        return Results.Ok(new { token = await Ingest.Bridge.RotateWorkspaceTokenAsync(conn, access.WorkspaceId, ct) });
     }
 
     static async Task<IResult> RevokeSourceAsync(Guid id, Guid integration, ClaimsPrincipal user, NpgsqlDataSource db, CancellationToken ct)

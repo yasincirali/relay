@@ -166,6 +166,10 @@ class RelayApi {
 
   Future<void> setHidden(String project, bool hidden) => _send('PUT', '/v1/projects/$project/visibility', body: {'hidden': hidden});
 
+  /// Çalışma alanının tek ajan köprüsü anahtarını üretir/yeniler; eskisi o an durur. Anahtar yalnız bu yanıtta görünür.
+  Future<String> workspaceBridgeToken(String project) async =>
+      (await _send('POST', '/v1/projects/$project/workspace-bridge-token'))['token'] as String;
+
   /// Sunucuda GitHub ile giriş açık mı (client id/secret tanımlı).
   Future<bool> githubLogin() async => (await _send('GET', '/v1/auth/providers'))['github'] == true;
 

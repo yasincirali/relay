@@ -9,11 +9,13 @@ Karar kaydı (2026-12-02):
 - Hook hiçbir zaman oturumu bozmaz: hata sessizce yutulur, çıkış kodu 0, zaman aşımı 3 sn.
 - source_event_id deterministik: aynı hook iki kez koşarsa sunucu tek olay yazar.
 
-Ortam: RELAY_URL (https), RELAY_BRIDGE_TOKEN (kısa kapsamlı, tek proje), RELAY_ACTOR (ör. developer_efe).
+Ortam: RELAY_URL (https), RELAY_BRIDGE_TOKEN (tek proje ya da çalışma alanı token'ı), RELAY_ACTOR (ör. developer_efe).
+Çalışma alanı token'ında proje, oturumun reposundan bulunur (X-Relay-Repo; RELAY_REPO ya da git remote adı, 2026-12-04).
 """
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import urllib.request
 from datetime import datetime, timezone
@@ -30,7 +32,24 @@ def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def post(events):
+def repo_name(cwd=None):
+    """Oturumun reposu: RELAY_REPO, yoksa origin adresinin son parçası, yoksa klasör adı. Hiçbir zaman hata vermez."""
+    if os.environ.get("RELAY_REPO"):
+        return os.environ["RELAY_REPO"]
+    cwd = cwd or os.getcwd()
+    try:
+        url = subprocess.run(["git", "-C", cwd, "config", "--get", "remote.origin.url"],
+                             capture_output=True, text=True, timeout=1).stdout.strip()
+        if url:
+            return url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+        top = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, timeout=1).stdout.strip()
+        return os.path.basename(top) if top else ""
+    except Exception:
+        return ""
+
+
+def post(events, cwd=None):
     url, token = os.environ.get("RELAY_URL", ""), os.environ.get("RELAY_BRIDGE_TOKEN", "")
     if not url.startswith("https://") and not url.startswith("http://localhost"):
         return None  # Yapılandırılmamış ya da https değil: hiçbir şey gönderme.
@@ -39,7 +58,7 @@ def post(events):
     req = urllib.request.Request(
         url.rstrip("/") + "/v1/ingest/bridge",
         data=json.dumps({"events": events}).encode(),
-        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "X-Relay-Repo": repo_name(cwd)},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=3) as r:
@@ -78,7 +97,7 @@ def hook():
         "work_item_id": os.environ.get("RELAY_WORK_ITEM") or None,
         "metadata": meta,
     }
-    post([event])
+    post([event], data.get("cwd"))
 
 
 def signal(argv):

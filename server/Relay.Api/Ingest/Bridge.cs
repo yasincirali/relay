@@ -31,11 +31,48 @@ public static class Bridge
             where i.token_hash = @h and i.status = 'active' and i.kind in ('claude_bridge','ci_manifest','codex_link')
             """, conn, tx);
         cmd.Parameters.AddWithValue("h", Hash(h["Bearer ".Length..]));
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+        {
+            if (await r.ReadAsync(ct))
+            {
+                var a = new BridgeAuth(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3));
+                // Bir token tek projeye bağlıdır; birden çok kaynak eşlenmişse hangisi olduğu belirsizdir, reddet.
+                return await r.ReadAsync(ct) ? null : a;
+            }
+        }
+        return await WorkspaceAuthAsync(req, conn, tx, Hash(h["Bearer ".Length..]), ct);
+    }
+
+    /// <summary>Çalışma alanı köprü token'ı (2026-12-04, yasin "development'a devam eden user'ları görmek"):
+    /// bulut ortamında tek token tüm repolara yeter. Proje, oturumun açıldığı reponun adından
+    /// (X-Relay-Repo, proje slug'ı) o çalışma alanı içinde bulunur; başka alana geçemez.</summary>
+    static async Task<BridgeAuth?> WorkspaceAuthAsync(HttpRequest req, NpgsqlConnection conn, NpgsqlTransaction? tx, byte[] hash, CancellationToken ct)
+    {
+        var repo = req.Headers["X-Relay-Repo"].ToString();
+        if (string.IsNullOrEmpty(repo) || repo.Length > 100) return null;
+        await using var cmd = new NpgsqlCommand("""
+            select i.workspace_id, i.id, p.id from integrations i
+            join projects p on p.workspace_id = i.workspace_id and p.slug = @s
+            where i.token_hash = @h and i.status = 'active' and i.kind = 'claude_bridge' and i.external_id = 'workspace'
+            """, conn, tx);
+        cmd.Parameters.AddWithValue("h", hash);
+        cmd.Parameters.AddWithValue("s", Admin.Slug(repo));
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        if (!await r.ReadAsync(ct)) return null;
-        var a = new BridgeAuth(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetGuid(3));
-        // Bir token tek projeye bağlıdır; birden çok kaynak eşlenmişse hangisi olduğu belirsizdir, reddet.
-        return await r.ReadAsync(ct) ? null : a;
+        return await r.ReadAsync(ct) ? new BridgeAuth(r.GetGuid(0), r.GetGuid(1), "claude_bridge", r.GetGuid(2)) : null;
+    }
+
+    /// <summary>Çalışma alanı köprü token'ını üretir ya da yeniler; eskisi o anda geçersizleşir. Düz token yalnız dönüşte.</summary>
+    public static async Task<string> RotateWorkspaceTokenAsync(NpgsqlConnection conn, Guid workspaceId, CancellationToken ct)
+    {
+        var token = NewToken();
+        await using var cmd = new NpgsqlCommand("""
+            insert into integrations(workspace_id, kind, external_id, token_hash) values (@w, 'claude_bridge', 'workspace', @h)
+            on conflict (workspace_id, kind, external_id) do update set token_hash = excluded.token_hash, status = 'active', revoked_at = null
+            """, conn);
+        cmd.Parameters.AddWithValue("w", workspaceId);
+        cmd.Parameters.AddWithValue("h", Hash(token));
+        await cmd.ExecuteNonQueryAsync(ct);
+        return token;
     }
 
     static readonly string[] CiManifestFields =
