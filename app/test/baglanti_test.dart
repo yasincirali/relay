@@ -162,4 +162,22 @@ void main() {
     expect(sent, ['/v1/projects/p1/visibility {"hidden":true}']);
     expect(t.widget<SwitchListTile>(find.byType(SwitchListTile).first).value, isFalse);
   });
+
+  testWidgets('Ajan köprüsü: anahtar bir kez görünür, kopyalanır; yenileme yeni anahtar ister', (t) async {
+    var n = 0;
+    final client = MockClient((r) async {
+      if (r.method == 'POST' && r.url.path.endsWith('/workspace-bridge-token')) return _json({'token': 'tok${++n}'});
+      return http.Response('', 404);
+    });
+    await _pumpSheet(t, const BridgeTokenSheet(), client);
+    expect(find.text('tok1'), findsNothing);
+    await t.tap(find.text('Anahtar üret'));
+    await _settle(t);
+    expect(find.text('tok1'), findsOneWidget);
+    expect(t.getSize(find.widgetWithText(OutlinedButton, 'Kopyala')).height, greaterThanOrEqualTo(44));
+    await t.tap(find.text('Yenile (eskisi durur)'));
+    await _settle(t);
+    expect(find.text('tok2'), findsOneWidget);
+    expect(find.text('tok1'), findsNothing);
+  });
 }
