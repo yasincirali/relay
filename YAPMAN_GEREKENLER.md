@@ -3,25 +3,25 @@
 Relay'in gerçek pilotu (P0) ve P2/P3'ün canlıda açılması için senin hesabınla yapılacak adımlar. Claude anahtar istemez,
 görmez, loglamaz; değerleri yalnız ilgili panelin secret alanına sen girersin.
 
-1. **Barındırma + veritabanı.** Ayrı bir PostgreSQL (Supabase'de yeni proje ya da Neon/Railway)
-   ve API için bir sunucu (Fly.io / Railway / Render, Docker'sız `dotnet publish` yeter).
-   SANDIK'ın Supabase projesi KULLANILMAZ. Bağlantı dizesi sunucunun `ConnectionStrings__Relay`
-   ortam değişkenine.
-2. **Relay girişi.** Supabase Auth açılırsa: `Relay__Auth__JwtSecret` (proje JWT secret'ı) ya da
-   `Relay__Auth__Authority` + `Relay__Auth__Audience=authenticated`. Kendi kullanıcı UUID'ini bana söyle,
-   `bootstrap --owner` ile iş sahibi yaparım.
-3. **GitHub App.** Yeni App (Settings › Developer settings › GitHub Apps): izinler Metadata, Pull requests,
-   Actions = Read; olaylar Pull request, Pull request review, Workflow run; webhook URL
-   `https://<relay>/v1/webhooks/github`; webhook secret'ı `Relay__GitHub__WebhookSecret`'e.
-   Aktif tüm repolara kur (yasin 3 Aralık: "aktif tüm projelerimizi onda açalım"): sandikapp, birdie-smash,
-   piggy-crew, warranty-vault, kepler-drift, murphysoft, relay. Kurulum id'sini bana yaz (gizli değil);
-   repo id'leri `bridge/bootstrap_all.sh` içinde hazır.
-4. **Bootstrap.** Yedi projeyi tek alanda açmak için sunucuda bir kez:
-   `OWNER=<uuid> INSTALLATION=<id> bash bridge/bootstrap_all.sh`. Her projenin iki token'ı bir kez yazılır;
-   her birini o reponun secret'ına gir (köprü: Claude ortamı, CI: o reponun Actions secret'ı).
-   Tek proje için eski yol:
-   `dotnet Relay.Api.dll bootstrap --owner <uuid> --project Birdie-Smash --sprint S12 --github-installation <id> --repo-id <id>`
-   Çıkan `RELAY_BRIDGE_TOKEN` ve `RELAY_CI_TOKEN` bir kez gösterilir.
+1. **Tek tık kurulum (yasin 3 Aralık: "bunları sen yap").** Hesap açmak ve anahtar girmek sende kalır; geri kalanı
+   hazır. Sıra:
+   1. PR #1'i birleştir (Render düğmesi `render.yaml`'ı `main`'den okur).
+   2. https://render.com/deploy?repo=https://github.com/yasincirali/relay aç, GitHub ile giriş yap, **Apply**.
+      Sunucu + ayrı PostgreSQL kurulur; SANDIK'ın Supabase projesi KULLANILMAZ. Gizli değerleri Render üretir.
+   3. Render'da `relay` servisi › Environment › `Relay__SetupKey` değerini kopyala, tarayıcıda
+      `https://<relay>.onrender.com/setup?key=<değer>` aç.
+   4. **GitHub uygulamasını oluştur** › GitHub'da "Create GitHub App" › kurulacak repoları seç (aktif yedisi:
+      sandikapp, birdie-smash, piggy-crew, warranty-vault, kepler-drift, murphysoft, relay) › Install.
+      Uygulama yalnız okur (Metadata, Pull requests, Actions = Read).
+   5. Son sayfa bir kez görünür: sunucu adresi, senin giriş token'ın ve her proje için köprü/CI token'ları.
+      Sayfayı kapatmadan token'ları parola yöneticine kaydet; sonra `/setup` kalıcı olarak kapanır.
+      Relay'i açınca "Bağlan" ekranına adresi ve giriş token'ını gir.
+   Not: Render'ın ücretsiz PostgreSQL'i 30 gün sonra silinir; pilot iyi giderse ücretli plana geç ya da
+   harici Postgres bağla (`ConnectionStrings__Relay`). Ücretsiz servis boştayken uyur, ilk istek ~30 sn sürer.
+
+   Elle kurulum (Render dışı) yine mümkün: `ConnectionStrings__Relay`, `Relay__Auth__JwtSecret`,
+   `Relay__SetupKey`, `Relay__MigrateOnStart=true` ile Docker imajını çalıştır, sonra 3. adımdan devam et.
+   Tek proje eklemek için eski yol: `dotnet Relay.Api.dll bootstrap --owner <uuid> --project ... --github-installation <id> --repo-id <id>`.
 5. **Claude köprüsü.** Claude Code bulut ortamında (Project settings › Cloud environment) secret:
    `RELAY_BRIDGE_TOKEN`, değişken `RELAY_URL`, `RELAY_ACTOR`. Ağ politikasında Relay host'una izin.
    Ben birdie-smash'e `tool/relay.py` + hook ayarını ayrı PR'la eklerim (senin "yap"ınla).

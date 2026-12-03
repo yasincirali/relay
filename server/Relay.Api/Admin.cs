@@ -137,7 +137,7 @@ public static class Admin
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    static string Slug(string s) => new string(s.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+    public static string Slug(string s) => new string(s.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
 
     public sealed record CreatedProject(Guid WorkspaceId, Guid ProjectId, string Bridge, string Ci,
         Guid GithubIntegration, Guid BridgeIntegration, Guid CiIntegration);
@@ -166,7 +166,12 @@ public static class Admin
         }
         var p = await Scalar("insert into projects(workspace_id, name, slug, sprint_label, apple_app_id) values (@w, @n, @s, @l, @a) returning id",
             ("w", ws), ("n", project), ("s", slug), ("l", sprintLabel), ("a", appleAppId));
-        var gh = await Scalar("insert into integrations(workspace_id, kind, external_id) values (@w, 'github', @x) returning id", ("w", ws), ("x", githubInstallation));
+        // Bir GitHub App kurulumu birçok repoyu kapsar: aynı alanda tek entegrasyon, her repo ayrı proje kaynağı.
+        // (unique workspace+kind+external_id; ikinci proje önceden burada patlıyordu.)
+        var gh = await Scalar("""
+            insert into integrations(workspace_id, kind, external_id) values (@w, 'github', @x)
+            on conflict (workspace_id, kind, external_id) do update set external_id = excluded.external_id returning id
+            """, ("w", ws), ("x", githubInstallation));
         await Scalar("insert into project_sources(workspace_id, project_id, integration_id, source_ref) values (@w, @p, @i, @r) returning id",
             ("w", ws), ("p", p), ("i", gh), ("r", repoId));
         var bridge = Ingest.Bridge.NewToken();

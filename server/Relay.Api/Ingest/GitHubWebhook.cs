@@ -27,7 +27,10 @@ public static class GitHubWebhook
     {
         var body = await ReadBodyAsync(req, MaxBodyBytes, ct);
         if (body is null) return Results.StatusCode(413);
-        if (!VerifySignature(body, req.Headers["X-Hub-Signature-256"], cfg["Relay:GitHub:WebhookSecret"] ?? ""))
+        // Ortamda yoksa kurulum sihirbazının GitHub'dan aldığı secret (relay_settings).
+        var secret = cfg["Relay:GitHub:WebhookSecret"];
+        if (string.IsNullOrEmpty(secret)) secret = await Setup.GetSettingAsync(db, "github_webhook_secret", ct) ?? "";
+        if (!VerifySignature(body, req.Headers["X-Hub-Signature-256"], secret))
             return Results.Unauthorized();
 
         var evt = req.Headers["X-GitHub-Event"].ToString();

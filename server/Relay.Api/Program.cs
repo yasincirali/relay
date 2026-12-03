@@ -14,7 +14,8 @@ using Relay.Api.Apple;
 var builder = WebApplication.CreateBuilder(args);
 var cfg = builder.Configuration;
 
-var connString = cfg.GetConnectionString("Relay") ?? throw new InvalidOperationException("ConnectionStrings:Relay gerekli");
+var connString = Setup.NormalizeConnectionString(
+    cfg.GetConnectionString("Relay") ?? throw new InvalidOperationException("ConnectionStrings:Relay gerekli"));
 var dataSource = new NpgsqlDataSourceBuilder(connString).Build();
 builder.Services.AddSingleton(dataSource);
 
@@ -74,7 +75,24 @@ builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.SnakeCaseLower;
 });
 
+// Render vb. barındırmada TLS proxy'de biter: şema ve istemci IP'si başlıktan (yalnız açıkça istenince).
+if (cfg.GetValue("Relay:BehindProxy", false))
+    builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(o =>
+    {
+        o.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto;
+        o.KnownNetworks.Clear();
+        o.KnownProxies.Clear();
+    });
+builder.Services.AddHttpClient("github", c =>
+{
+    c.BaseAddress = new Uri("https://api.github.com/");
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("relay-setup");
+    c.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+    c.Timeout = TimeSpan.FromSeconds(15);
+});
+
 var app = builder.Build();
+if (cfg.GetValue("Relay:BehindProxy", false)) app.UseForwardedHeaders();
 
 if (cfg.GetValue("Relay:MigrateOnStart", false))
     await Migrations.RunAsync(dataSource, Migrations.FindDir());
@@ -99,11 +117,12 @@ app.MapPost("/v1/webhooks/github", GitHubWebhook.HandleAsync).RequireRateLimitin
 app.MapPost("/v1/ingest/bridge", Bridge.IngestAsync).RequireRateLimiting("ingest");
 app.MapGet("/v1/bridge/decisions", Bridge.PendingDecisionsAsync).RequireRateLimiting("ingest");
 app.MapPost("/v1/bridge/decisions/{id:guid}/forwarded", Bridge.ForwardedAsync).RequireRateLimiting("ingest");
+Setup.Map(app);
 ReadApi.Map(app);
 WriteApi.Map(app);
 OpsApi.Map(app);
 // Web uygulamasının derin linkleri (/?project=...) index.html'e düşer; /v1 ve /healthz asla.
-app.MapFallbackToFile("{*path:regex(^(?!v1/|healthz).*$)}", "index.html");
+app.MapFallbackToFile("{*path:regex(^(?!v1/|healthz|setup).*$)}", "index.html");
 
 app.Run();
 return 0;
