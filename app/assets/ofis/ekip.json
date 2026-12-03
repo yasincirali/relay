@@ -385,5 +385,50 @@
         }
       }
     }
+  },
+  "room": {
+    "off": "oda.png",
+    "on": "oda_sunum_acik.png",
+    "emptyDesk": "masa_bos.png",
+    "screenInteriorPx": [
+      [
+        1078,
+        145
+      ],
+      [
+        1461,
+        222
+      ],
+      [
+        1459,
+        528
+      ],
+      [
+        1078,
+        446
+      ]
+    ],
+    "suggestedDeskAnchorsPx": {
+      "ada": [
+        370,
+        1030
+      ],
+      "efe": [
+        830,
+        960
+      ],
+      "deniz": [
+        1500,
+        1010
+      ],
+      "mert": [
+        640,
+        1410
+      ],
+      "sen": [
+        1320,
+        1385
+      ]
+    }
   }
 }

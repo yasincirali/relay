@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -33,6 +34,20 @@ void main() {
       }
       expect(s.states['idle']!.playback, 'hold');
       expect(s.walking.dy, closeTo(964 / 1024, 1e-9));
+    }
+  });
+
+  test('masa yerleri ve oda görselleri ekip.json ile aynı', () {
+    final room = (jsonDecode(File('assets/ofis/ekip.json').readAsStringSync()) as Map)['room'] as Map;
+    const who = {'lead': 'ada', 'dev': 'efe', 'review': 'deniz', 'release': 'mert', 'owner': 'sen'};
+    final anchors = room['suggestedDeskAnchorsPx'] as Map;
+    for (final e in who.entries) {
+      final a = anchors[e.value] as List;
+      expect(deskPositions[e.key]!.dx, closeTo((a[0] as num) / 2000, 1e-6), reason: e.key);
+      expect(deskPositions[e.key]!.dy, closeTo((a[1] as num) / 1600, 1e-6), reason: e.key);
+    }
+    for (final f in ['oda.jpg', 'oda_sunum_acik.jpg', 'masa_bos.png']) {
+      expect(File('assets/ofis/oda/$f').existsSync(), isTrue, reason: f);
     }
   });
 

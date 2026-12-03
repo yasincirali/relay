@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 
 import '../data/models.dart';
@@ -9,16 +8,21 @@ import '../labels.dart';
 import '../theme.dart';
 import 'sprite_anim.dart';
 
-/// Masa yerleri, 0..1 koordinatta (§04 Render). Sahne değişirse yalnız bu tablo.
+/// Masa bağlantı noktaları (masanın alt kenarı), 0..1 koordinatta. Kaynak: `assets/ofis/ekip.json`
+/// `room.suggestedDeskAnchorsPx` (oda 2000×1600; yasin'in ChatGPT paketi, 2026-12-03). Rol → o rolün
+/// karakteri: lider Ada, geliştirici Efe, inceleme Deniz, yayın Mert, iş sahibi Sen.
+/// `sprite_test` bu tablonun JSON'la aynı kaldığını kilitler; sahne değişirse önce JSON, sonra burası.
 const deskPositions = <String, Offset>{
-  'lead': Offset(0.17, 0.42),
-  'owner': Offset(0.83, 0.42),
-  'dev': Offset(0.17, 0.80),
-  'review': Offset(0.50, 0.80),
-  'release': Offset(0.83, 0.80),
+  'lead': Offset(0.185, 0.64375),
+  'dev': Offset(0.415, 0.6),
+  'review': Offset(0.75, 0.63125),
+  'release': Offset(0.32, 0.88125),
+  'owner': Offset(0.66, 0.865625),
 };
-const presentationRoom = Rect.fromLTRB(0.36, 0.30, 0.64, 0.52);
-const corridorY = 0.62;
+/// Sunum ekranının önündeki halı (oda görselinde x 880–1580, y 530–740 px). Demo rotası buraya gider.
+const presentationRoom = Rect.fromLTRB(0.44, 0.33, 0.79, 0.46);
+/// İki masa sırası arasındaki boş zemin; rota masadan buraya iner, boyunca yürür, alıcı masaya çıkar.
+const corridorY = 0.70;
 
 /// Ofiste çalan tek hareket. Aynı anda bir rota (§04 Tempo).
 class StageMove {
@@ -51,17 +55,20 @@ Offset? targetOf(Snapshot s, RelayEvent e) {
   return d == null ? null : deskPositions[d];
 }
 
-/// İzometrik izdüşüm (yön A, yasin 2026-12-03): zemin ızgarası (gx, gy) 0..1 → sahne 0..1.
-/// Eğim 2:1 dimetrik; arka köşe üstte ortada, duvarlar iki arka kenardan yükselir.
-// _isoY = 0.31 × en/boy oranı (1,25): pikselde 2:1 eğim.
+/// Oda görseli 2000×1600: sahne aynı oranda, görsel kırpılmadan oturur.
 const _stageAspect = 1.25;
-const _isoX = 0.62, _isoY = 0.3875, _backY = 0.12, _wallH = 0.2;
-Offset isoPoint(double gx, double gy) => Offset(0.5 + (gx - gy) * _isoX, _backY + (gx + gy) * _isoY);
 
 /// Masa geometrisi aktör kutusu ve boş masa için ortak: kutu genişliğine oranla.
 const _deskHalfW = 0.40, _deskTopY = 0.70, _deskDepth = 0.08;
 
 Size figureBox(double pin) => Size(pin * 1.7, pin * 1.55);
+
+/// Karakter karesinin kenarı: karede masa tuvalin ~%60-75'i, baş boyu ekipte denk kalsın diye 0.75.
+double spriteSide(double pin) => figureBox(pin).width * _deskHalfW * 2 / 0.75;
+
+/// Masa bağlantısı (`anchorsPx.desk` 984/1024): boş masa karesi bu noktadan oturur.
+const _deskAnchorY = 984 / 1024;
+const emptyDeskAsset = 'assets/ofis/oda/masa_bos.png';
 
 /// Ofis sahnesi. Statik katman (duvar, pencere, pano, zemin, boş masalar) RepaintBoundary içinde
 /// bir kez çizilir; aktörler kendi RepaintBoundary'lerinde döngüyle canlanır (§04 Render).
@@ -85,18 +92,24 @@ class OfficeStage extends StatelessWidget {
       aspectRatio: _stageAspect,
       child: LayoutBuilder(builder: (context, c) {
         final size = Size(c.maxWidth, c.maxHeight);
-        final pin = (size.width * 0.13).clamp(36.0, 52.0);
+        // Pin sahneyle ölçeklenir (üst sınır yok): karakter karesi odaya göre aynı boyda kalsın, tablette de.
+        final pin = math.max(36.0, size.width * 0.138);
         return ClipRRect(
           borderRadius: BorderRadius.circular(RS.radius),
           child: Stack(children: [
             Positioned.fill(
               child: RepaintBoundary(
                 child: ExcludeSemantics(
-                  child: CustomPaint(
-                      painter: _StudioPainter(decisionOpen: decisionOpen, demoLit: demoLit, occupied: occupied, pin: pin)),
+                  // Oda katmanı: sunum ekranı yalnız gerçek demo hazır sinyaliyle açık görsele geçer.
+                  child: Image.asset(demoLit ? 'assets/ofis/oda/oda_sunum_acik.jpg' : 'assets/ofis/oda/oda.jpg',
+                      fit: BoxFit.fill, gaplessPlayback: true),
                 ),
               ),
             ),
+            // Karar açıkken iş sahibi masasının altında kehribar ışık; anlamı rozet ve şerit de taşır.
+            if (decisionOpen) _glow(size, deskPositions['owner']!, pin),
+            for (final e in deskPositions.entries)
+              if (!occupied.contains(e.key)) _emptyDesk(size, e.value, pin),
             if (move != null) Positioned.fill(child: ExcludeSemantics(child: CustomPaint(painter: _RoutePainter(snapshot, move!)))),
             // Anahtar şart: rota katmanı araya girince eleman sırası kayıyor, anahtarsız pin başka ajanın
             // kare oynatıcısını devralıyordu (Ada'nın yerinde Efe).
@@ -135,11 +148,37 @@ class OfficeStage extends StatelessWidget {
     );
   }
 
-  // Kutu, masa merkezi masa noktasına oturacak şekilde yerleşir; dokunma alanı en az 88 pt geniş.
+  // Kutunun altı masanın bağlantı noktasına oturur (ad etiketi altına taşar); dokunma alanı en az 88 pt geniş.
   Widget _positioned(Size s, Offset at, double pin, Widget child) {
     final box = figureBox(pin);
     final w = math.max(RS.minTouch * 2, box.width);
-    return Positioned(left: at.dx * s.width - w / 2, top: at.dy * s.height - box.height * _deskTopY, width: w, child: child);
+    return Positioned(left: at.dx * s.width - w / 2, top: at.dy * s.height - box.height, width: w, child: child);
+  }
+
+  /// Masada kimse yok: paketteki boş masa görseli, karakter karesiyle aynı ölçek ve bağlantı.
+  Widget _emptyDesk(Size s, Offset at, double pin) {
+    final sz = spriteSide(pin);
+    return Positioned(
+      left: at.dx * s.width - sz / 2,
+      top: at.dy * s.height - sz * _deskAnchorY,
+      width: sz,
+      height: sz,
+      child: const ExcludeSemantics(child: Image(image: AssetImage(emptyDeskAsset))),
+    );
+  }
+
+  Widget _glow(Size s, Offset at, double pin) {
+    final sz = spriteSide(pin);
+    return Positioned(
+      left: at.dx * s.width - sz * 0.55,
+      top: at.dy * s.height - sz * 0.22,
+      width: sz * 1.1,
+      height: sz * 0.34,
+      child: ExcludeSemantics(
+        child: DecoratedBox(
+            decoration: BoxDecoration(color: RC.amber.withValues(alpha: 0.28), borderRadius: const BorderRadius.all(Radius.elliptical(200, 60)))),
+      ),
+    );
   }
 
   Widget _walker(Size s, double pin, bool reduce) {
@@ -153,7 +192,7 @@ class OfficeStage extends StatelessWidget {
     final sprites = spritesFor(actor);
     if (sprites != null) {
       // Desk karesiyle aynı ölçek (iki dizide tuval aynı); ayak bağlantısı rota noktasına oturur.
-      final sz = figureBox(pin).width * _deskHalfW * 2 / 0.75;
+      final sz = spriteSide(pin);
       return Positioned(
         left: tan.position.dx - sz / 2,
         top: tan.position.dy - sz,
@@ -278,7 +317,7 @@ class _ActorPinState extends State<_ActorPin> with SingleTickerProviderStateMixi
   /// Masa karesi masayı da taşır: kod masası çizilmez. Masa genişliği kod masasıyla aynı ölçekte
   /// (karede masa tuvalin ~%60-75'i; baş boyu diğer çizimlerle denk kalsın diye 0.75), alt kenarı kutunun altına oturur.
   Widget _deskSprite(Size box, String json, bool reduce) {
-    final s = box.width * _deskHalfW * 2 / 0.75;
+    final s = spriteSide(widget.size);
     final p = _pose;
     return Positioned(
       left: (box.width - s) / 2,
@@ -316,7 +355,16 @@ class _ActorPinState extends State<_ActorPin> with SingleTickerProviderStateMixi
                   width: box.width,
                   height: box.height,
                   child: Stack(clipBehavior: Clip.none, children: [
-                    if (sprites != null && !widget.walking)
+                    if (sprites != null && widget.walking)
+                      // Devir yolda: masa paketteki boş masa görseliyle bekler (OKU_BENI).
+                      Positioned(
+                        left: (box.width - spriteSide(widget.size)) / 2,
+                        top: box.height - spriteSide(widget.size) * _deskAnchorY,
+                        width: spriteSide(widget.size),
+                        height: spriteSide(widget.size),
+                        child: const Image(image: AssetImage(emptyDeskAsset)),
+                      )
+                    else if (sprites != null)
                       _deskSprite(box, sprites, rm.reduce)
                     else if (art != null && !widget.walking)
                       Positioned.fill(child: _DeskArt(asset: art, pose: _pose, loop: _loop, reduce: rm.reduce)),
@@ -663,102 +711,6 @@ class WalkerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(WalkerPainter o) => o.phase != phase || o.facingLeft != facingLeft || o.carry != carry || o.silhouette != silhouette;
-}
-
-class _StudioPainter extends CustomPainter {
-  _StudioPainter({required this.decisionOpen, required this.demoLit, required this.occupied, required this.pin});
-  final bool decisionOpen, demoLit;
-  final Set<String> occupied;
-  final double pin;
-
-  @override
-  void paint(Canvas canvas, Size s) {
-    Offset px(Offset f) => Offset(f.dx * s.width, f.dy * s.height);
-    final back = px(isoPoint(0, 0)), left = px(isoPoint(0, 1)), right = px(isoPoint(1, 0));
-    final up = Offset(0, -_wallH * s.height);
-    canvas.drawRect(Offset.zero & s, Paint()..color = RC.ink);
-
-    // Zemin: duvarların altında kalan her yer; ızgara iki izometrik eksende, soluk.
-    canvas.drawPath(Path()..addPolygon([back, right, Offset(right.dx, s.height * 1.2), Offset(left.dx, s.height * 1.2), left], true),
-        Paint()..color = RC.floor);
-    final grid = Paint()..color = RC.floorLine..strokeWidth = 1;
-    for (var i = 1; i < 10; i++) {
-      final a = Offset.lerp(back, left, i / 6)!, b = Offset.lerp(back, right, i / 6)!;
-      canvas.drawLine(a, a + (right - back) * 2, grid);
-      canvas.drawLine(b, b + (left - back) * 2, grid);
-    }
-
-    // Duvarlar: sol aydınlık, sağ gölgede; süpürgelik ince çizgi.
-    canvas.drawPath(Path()..addPolygon([left, back, back + up, left + up], true), Paint()..color = RC.wallLit);
-    canvas.drawPath(Path()..addPolygon([back, right, right + up, back + up], true), Paint()..color = RC.wallShade);
-    final base = Paint()..color = RC.inkLine..strokeWidth = 2;
-    canvas.drawLine(left, back, base);
-    canvas.drawLine(back, right, base);
-
-    Offset onWall(Offset from, Offset to, double a, double hf) => Offset.lerp(from, to, a)! + up * hf;
-    Path quad(Offset from, Offset to, double a0, double a1, double h0, double h1) => Path()
-      ..addPolygon([onWall(from, to, a0, h0), onWall(from, to, a1, h0), onWall(from, to, a1, h1), onWall(from, to, a0, h1)], true);
-
-    // Sol duvar: iki gece penceresi (sahnede tek gradyan burada).
-    for (final a in [0.18, 0.52]) {
-      final win = quad(back, left, a, a + 0.24, 0.28, 0.86);
-      final r = win.getBounds();
-      canvas.drawPath(win, Paint()..shader = ui.Gradient.linear(r.topCenter, r.bottomCenter, [const Color(0xFF332862), RC.window]));
-      canvas.drawPath(win, Paint()..color = RC.inkLine..style = PaintingStyle.stroke..strokeWidth = 2);
-    }
-    // Sağ duvar: sprint panosu, üç sütun yapışkan kart (yazısız süs; durum yazısı widget'ta).
-    final board = quad(back, right, 0.16, 0.62, 0.22, 0.86);
-    canvas.drawPath(board, Paint()..color = RC.board);
-    canvas.drawPath(board, Paint()..color = RC.inkLine..style = PaintingStyle.stroke..strokeWidth = 2);
-    const notes = [
-      [RC.lavender, RC.lavender, RC.lavender],
-      [RC.mint, RC.mint],
-      [RC.amber],
-    ];
-    for (var col = 0; col < 3; col++) {
-      for (var row = 0; row < notes[col].length; row++) {
-        final a = 0.19 + col * 0.14;
-        final hf = 0.74 - row * 0.17;
-        canvas.drawPath(quad(back, right, a, a + 0.09, hf - 0.11, hf), Paint()..color = notes[col][row].withValues(alpha: 0.85));
-      }
-    }
-
-    // Sunum köşesi: halı + ayaklı ekran; demo hazırsa ekran nane.
-    final room = px(presentationRoom.center);
-    final rw = presentationRoom.width * s.width * 0.55;
-    canvas.drawPath(Path()..addPolygon([room.translate(-rw, 0), room.translate(0, -rw * 0.5), room.translate(rw, 0), room.translate(0, rw * 0.5)], true),
-        Paint()..color = demoLit ? RC.mint.withValues(alpha: 0.22) : RC.inkRaised);
-    final screen = Rect.fromCenter(center: room.translate(0, -rw * 0.55), width: rw * 1.1, height: rw * 0.62);
-    canvas.drawLine(screen.bottomCenter, room.translate(0, -rw * 0.1), Paint()..color = RC.inkLine..strokeWidth = 3);
-    canvas.drawRRect(RRect.fromRectAndRadius(screen, const Radius.circular(3)), Paint()..color = demoLit ? RC.mint.withValues(alpha: 0.8) : RC.inkLine);
-
-    // Bitkiler: iki köşe, sakin yeşil.
-    for (final f in [const Offset(0.05, 0.62), const Offset(0.95, 0.62)]) {
-      final c = px(f);
-      final r = pin * 0.16;
-      canvas.drawCircle(c.translate(-r * 0.7, -r * 1.6), r, Paint()..color = RC.leaf);
-      canvas.drawCircle(c.translate(r * 0.7, -r * 1.7), r, Paint()..color = RC.leaf);
-      canvas.drawCircle(c.translate(0, -r * 2.4), r, Paint()..color = RC.leaf);
-      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: c.translate(0, -r * 0.5), width: r * 1.6, height: r * 1.4), Radius.circular(r * 0.3)),
-          Paint()..color = RC.pot);
-    }
-
-    // Masalar: dolu olanlar aktörle birlikte çizilir; burada zemin gölgesi, iş sahibi ışığı ve boş masalar.
-    final box = figureBox(pin);
-    for (final e in deskPositions.entries) {
-      final c = px(e.value);
-      canvas.drawOval(Rect.fromCenter(center: c.translate(0, box.height * 0.16), width: box.width * 0.95, height: box.height * 0.3), Paint()..color = RC.shadow);
-      if (e.key == 'owner' && decisionOpen) {
-        canvas.drawOval(Rect.fromCenter(center: c.translate(0, box.height * 0.1), width: box.width * 1.5, height: box.height * 0.7),
-            Paint()..color = RC.amber.withValues(alpha: 0.24));
-      }
-      if (!occupied.contains(e.key)) paintDesk(canvas, c, box.width * _deskHalfW, box.height * _deskDepth);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_StudioPainter o) =>
-      o.decisionOpen != decisionOpen || o.demoLit != demoLit || o.pin != pin || !setEquals(o.occupied, occupied);
 }
 
 class _RoutePainter extends CustomPainter {

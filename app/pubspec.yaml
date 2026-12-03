@@ -68,6 +68,7 @@ flutter:
     - assets/ofis/deniz/
     - assets/ofis/mert/
     - assets/ofis/sen/
+    - assets/ofis/oda/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
