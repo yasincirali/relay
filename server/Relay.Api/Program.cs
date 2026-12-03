@@ -12,6 +12,8 @@ using Relay.Api.Notify;
 using Relay.Api.Apple;
 
 var builder = WebApplication.CreateBuilder(args);
+// Barındırma (Render vb.) dinlenecek portu PORT ile verir; varsa ASPNETCORE_URLS'in 8080'ini ezer (2026-12-03, Render 10000 yokladı).
+if (Environment.GetEnvironmentVariable("PORT") is { Length: > 0 } port) builder.WebHost.UseUrls($"http://+:{port}");
 var cfg = builder.Configuration;
 
 var connString = Setup.NormalizeConnectionString(
