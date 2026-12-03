@@ -4,7 +4,8 @@
 # buildpack-deps git/curl/unzip/xz içerir (apt gerekmez). CI ile aynı sürüm git etiketinden kurulur ki web derlemesi yerel/CI ile birebir olsun.
 FROM buildpack-deps:bookworm AS web
 RUN git clone --depth 1 --branch 3.47.2 https://github.com/flutter/flutter.git /flutter
-ENV PATH=/flutter/bin:$PATH
+# Render derleyicisi tar'ın chown'una izin vermiyor ("Cannot change ownership ... Invalid argument", 2026-12-03).
+ENV PATH=/flutter/bin:$PATH TAR_OPTIONS=--no-same-owner
 RUN flutter config --no-analytics --enable-web && flutter precache --web
 WORKDIR /src/app
 COPY app/ ./
