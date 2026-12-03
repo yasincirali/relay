@@ -35,6 +35,8 @@ public static class Admin
                     Arg("--github-installation") ?? throw new ArgumentException("--github-installation"),
                     Arg("--repo-id") ?? throw new ArgumentException("--repo-id"), Arg("--apple-app-id"),
                     Arg("--workspace") is { } wsArg ? Guid.Parse(wsArg) : null);
+                // Sonraki projeler aynı alana --workspace ile eklenir (bridge/bootstrap_all.sh).
+                Console.WriteLine($"workspace_id={tokens.WorkspaceId}");
                 Console.WriteLine($"project_id={tokens.ProjectId}");
                 Console.WriteLine($"RELAY_BRIDGE_TOKEN={tokens.Bridge}   # Claude Code köprüsü (ortam secret'ı)");
                 Console.WriteLine($"RELAY_CI_TOKEN={tokens.Ci}   # GitHub Actions secret'ı");

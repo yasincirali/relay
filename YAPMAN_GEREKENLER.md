@@ -13,8 +13,13 @@ görmez, loglamaz; değerleri yalnız ilgili panelin secret alanına sen girersi
 3. **GitHub App.** Yeni App (Settings › Developer settings › GitHub Apps): izinler Metadata, Pull requests,
    Actions = Read; olaylar Pull request, Pull request review, Workflow run; webhook URL
    `https://<relay>/v1/webhooks/github`; webhook secret'ı `Relay__GitHub__WebhookSecret`'e.
-   Yalnız **birdie-smash**'e kur. Kurulum id'si ve birdie-smash repo id'sini bana yaz (gizli değil).
-4. **Bootstrap.** Sunucuda bir kez:
+   Aktif tüm repolara kur (yasin 3 Aralık: "aktif tüm projelerimizi onda açalım"): sandikapp, birdie-smash,
+   piggy-crew, warranty-vault, kepler-drift, murphysoft, relay. Kurulum id'sini bana yaz (gizli değil);
+   repo id'leri `bridge/bootstrap_all.sh` içinde hazır.
+4. **Bootstrap.** Yedi projeyi tek alanda açmak için sunucuda bir kez:
+   `OWNER=<uuid> INSTALLATION=<id> bash bridge/bootstrap_all.sh`. Her projenin iki token'ı bir kez yazılır;
+   her birini o reponun secret'ına gir (köprü: Claude ortamı, CI: o reponun Actions secret'ı).
+   Tek proje için eski yol:
    `dotnet Relay.Api.dll bootstrap --owner <uuid> --project Birdie-Smash --sprint S12 --github-installation <id> --repo-id <id>`
    Çıkan `RELAY_BRIDGE_TOKEN` ve `RELAY_CI_TOKEN` bir kez gösterilir.
 5. **Claude köprüsü.** Claude Code bulut ortamında (Project settings › Cloud environment) secret:
