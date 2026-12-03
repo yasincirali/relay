@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../data/models.dart';
 import '../labels.dart';
 import '../theme.dart';
+import 'sprite_anim.dart';
 
 /// Masa yerleri, 0..1 koordinatta (§04 Render). Sahne değişirse yalnız bu tablo.
 const deskPositions = <String, Offset>{
@@ -107,7 +108,7 @@ class OfficeStage extends StatelessWidget {
                 askingOwner: a.desk == 'owner' && decisionOpen,
                 onTap: () => onActorTap(a),
               )),
-            if (move != null && !move!.arrived) _walker(size, pin),
+            if (move != null && !move!.arrived) _walker(size, pin, RM.of(context).reduce),
             Positioned(
               left: presentationRoom.left * size.width,
               top: presentationRoom.bottom * size.height + 2,
@@ -139,7 +140,7 @@ class OfficeStage extends StatelessWidget {
     return Positioned(left: at.dx * s.width - w / 2, top: at.dy * s.height - box.height * _deskTopY, width: w, child: child);
   }
 
-  Widget _walker(Size s, double pin) {
+  Widget _walker(Size s, double pin, bool reduce) {
     final from = deskPositions[deskOf(snapshot, move!.event.from)];
     final to = targetOf(snapshot, move!.event);
     if (from == null || to == null) return const SizedBox.shrink();
@@ -147,6 +148,27 @@ class OfficeStage extends StatelessWidget {
     final metric = path.computeMetrics().first;
     final tan = metric.getTangentForOffset(metric.length * move!.progress)!;
     final actor = snapshot.actor(move!.event.from);
+    final sprites = spritesFor(actor);
+    if (sprites != null) {
+      // Desk karesiyle aynı ölçek (iki dizide tuval aynı); ayak bağlantısı rota noktasına oturur.
+      final sz = figureBox(pin).width * _deskHalfW * 2 / 0.75;
+      return Positioned(
+        left: tan.position.dx - sz / 2,
+        top: tan.position.dy - sz,
+        width: sz,
+        height: sz,
+        child: ExcludeSemantics(
+          child: SpritePlayer(
+            json: sprites,
+            state: 'walking',
+            walking: true,
+            reduce: reduce,
+            // Kareler sağa yürür; sola giderken yatay aynala (OKU_BENI).
+            child: (a) => Transform.flip(flipX: tan.vector.dx < 0, child: rimmed(a)),
+          ),
+        ),
+      );
+    }
     final w = pin * 0.95, h = pin * 1.25;
     // Ayaklar rota üstünde; adım evresi yürüyüş ilerlemesinden, ayrı saat yok.
     return Positioned(
@@ -189,6 +211,14 @@ Pose poseFor(String state, {bool askingOwner = false}) {
     _ => Pose.unknown,
   };
 }
+
+/// Poz → `animasyon.json` durumu. Bilinmeyen durum soluk sabit "idle" karesiyle gösterilir.
+String spriteState(Pose p) => switch (p) {
+      Pose.typing => 'typing',
+      Pose.resting || Pose.unknown => 'idle',
+      Pose.stopped => 'stopped',
+      Pose.raisingHand => 'decision',
+    };
 
 class _ActorPin extends StatefulWidget {
   const _ActorPin({
@@ -243,6 +273,24 @@ class _ActorPinState extends State<_ActorPin> with SingleTickerProviderStateMixi
     super.dispose();
   }
 
+  /// Masa karesi masayı da taşır: kod masası çizilmez. Masa genişliği kod masasıyla aynı ölçekte
+  /// (karede masa tuvalin ~%60-75'i; baş boyu diğer çizimlerle denk kalsın diye 0.75), alt kenarı kutunun altına oturur.
+  Widget _deskSprite(Size box, String json, bool reduce) {
+    final s = box.width * _deskHalfW * 2 / 0.75;
+    final p = _pose;
+    return Positioned(
+      left: (box.width - s) / 2,
+      top: box.height - s,
+      width: s,
+      height: s,
+      child: Opacity(
+        // Kanıt yoksa soluk: bilinmeyen durumda karakter "dinleniyor" gibi okunmasın.
+        opacity: p == Pose.unknown ? 0.5 : 1,
+        child: SpritePlayer(json: json, state: spriteState(p), reduce: reduce || p == Pose.unknown, child: rimmed),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final look = agentLook(widget.state.state);
@@ -250,6 +298,7 @@ class _ActorPinState extends State<_ActorPin> with SingleTickerProviderStateMixi
     final box = figureBox(widget.size);
     final label = widget.askingOwner ? 'senden karar bekliyor' : look.label;
     final art = artFor(widget.actor);
+    final sprites = spritesFor(widget.actor);
     return Semantics(
       button: true,
       label: '${widget.actor.name}, ${roleTr(widget.actor.role)}, $label',
@@ -265,7 +314,9 @@ class _ActorPinState extends State<_ActorPin> with SingleTickerProviderStateMixi
                   width: box.width,
                   height: box.height,
                   child: Stack(clipBehavior: Clip.none, children: [
-                    if (art != null && !widget.walking)
+                    if (sprites != null && !widget.walking)
+                      _deskSprite(box, sprites, rm.reduce)
+                    else if (art != null && !widget.walking)
                       Positioned.fill(child: _DeskArt(asset: art, pose: _pose, loop: _loop, reduce: rm.reduce)),
                     Positioned.fill(
                       child: CustomPaint(
@@ -278,6 +329,7 @@ class _ActorPinState extends State<_ActorPin> with SingleTickerProviderStateMixi
                           loop: _loop,
                           reduce: rm.reduce,
                           drawFigure: art == null,
+                          deskInArt: sprites != null,
                         ),
                       ),
                     ),
@@ -383,8 +435,10 @@ void _paintHead(Canvas canvas, Offset head, double hr, String? silhouette, {requ
 /// Saat [loop] ise repaint dinleyicisi: widget yeniden kurulmaz, yalnız bu katman boyanır.
 class DeskFigurePainter extends CustomPainter {
   DeskFigurePainter(
-      {this.silhouette, required this.role, required this.pose, this.highlight = false, required this.loop, this.reduce = false, this.drawFigure = true})
+      {this.silhouette, required this.role, required this.pose, this.highlight = false, required this.loop, this.reduce = false, this.drawFigure = true, this.deskInArt = false})
       : super(repaint: loop);
+  /// true: kare dizisi masayı da çiziyor; burada yalnız vurgu (masa boşken kod masası durur).
+  final bool deskInArt;
   /// false: karakter çizimi (ChatGPT stil sayfası) masanın arkasında ayrı katman; burada yalnız masa ve dizüstü.
   final bool drawFigure;
   final String? silhouette;
@@ -404,6 +458,7 @@ class DeskFigurePainter extends CustomPainter {
           Paint()..color = RC.mint.withValues(alpha: 0.22));
     }
     final p = pose;
+    if (p != null && deskInArt) return;
     if (p == null) {
       paintDesk(canvas, deskC, hw, h * _deskDepth);
       return;
@@ -464,7 +519,7 @@ class DeskFigurePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(DeskFigurePainter o) =>
-      o.silhouette != silhouette || o.role != role || o.pose != pose || o.highlight != highlight || o.reduce != reduce || o.loop != loop || o.drawFigure != drawFigure;
+      o.silhouette != silhouette || o.role != role || o.pose != pose || o.highlight != highlight || o.reduce != reduce || o.loop != loop || o.drawFigure != drawFigure || o.deskInArt != deskInArt;
 }
 
 /// Stil sayfası çizimi (yasin 2026-12-03, ChatGPT): aktör → `assets/ofis/<ad>.png`. Siluet anahtarı
@@ -485,9 +540,9 @@ String? artFor(Actor? a) {
 Widget rimmed(String asset, {BoxFit fit = BoxFit.contain, Alignment alignment = Alignment.topCenter}) => Stack(fit: StackFit.passthrough, children: [
       ImageFiltered(
         imageFilter: ui.ImageFilter.blur(sigmaX: 1.6, sigmaY: 1.6),
-        child: Image.asset(asset, fit: fit, alignment: alignment, color: RC.text.withValues(alpha: 0.55), colorBlendMode: BlendMode.srcIn),
+        child: Image.asset(asset, fit: fit, alignment: alignment, gaplessPlayback: true, color: RC.text.withValues(alpha: 0.55), colorBlendMode: BlendMode.srcIn),
       ),
-      Image.asset(asset, fit: fit, alignment: alignment),
+      Image.asset(asset, fit: fit, alignment: alignment, gaplessPlayback: true),
     ]);
 
 /// Masanın arkasındaki çizim: üst gövde masanın üstünde görünür, alt kısmı masa örter.
