@@ -94,4 +94,25 @@ public sealed partial class AcceptanceTests
         var list = (await h.Client(owner).GetFromJsonAsync<JsonObject>("/v1/me/projects"))!["projects"]!.AsArray();
         Assert.Contains(list, x => x!["name"]!.ToString() == "Kepler Drift");
     }
+
+    [Fact]
+    public async Task Sahip_repoyu_kaldirir_listeden_cikar_github_yeniden_eklerse_geri_gelir()
+    {
+        var owner = Guid.NewGuid();
+        var p = await h.NewProjectAsync(owner);
+        var (inst, repo) = await SourceIds(p);
+        Assert.Equal(HttpStatusCode.NotFound, (await h.Client(Guid.NewGuid()).DeleteAsync($"/v1/projects/{p.ProjectId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await h.Client(owner).DeleteAsync($"/v1/projects/{p.ProjectId}")).StatusCode);
+        async Task<bool> Listed() => (await h.Client(owner).GetFromJsonAsync<JsonObject>("/v1/me/projects"))!["projects"]!.AsArray()
+            .Any(x => x!["id"]!.ToString() == p.ProjectId.ToString());
+        Assert.False(await Listed());
+        Assert.Equal(0, await h.ScalarAsync("select count(*) from project_sources where project_id = $1 and status = 'active'", p.ProjectId));
+        var ev = new JsonObject
+        {
+            ["action"] = "added", ["installation"] = new JsonObject { ["id"] = inst },
+            ["repositories_added"] = new JsonArray(new JsonObject { ["id"] = repo, ["name"] = "geri" }),
+        }.ToJsonString();
+        Assert.Equal(HttpStatusCode.OK, (await PostGitHub(ev, "readd-" + repo, "installation_repositories")).StatusCode);
+        Assert.True(await Listed());
+    }
 }

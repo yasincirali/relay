@@ -22,6 +22,7 @@ public static class OpsApi
         g.MapDelete("/me/projects/{id:guid}/notifications", DeleteNotificationsAsync);
         g.MapGet("/projects/{id:guid}/sources", SourcesAsync);
         g.MapPut("/projects/{id:guid}/visibility", VisibilityAsync);
+        g.MapDelete("/projects/{id:guid}", ArchiveAsync);
         g.MapPost("/projects/{id:guid}/workspace-bridge-token", WorkspaceTokenAsync);
         g.MapPost("/projects/{id:guid}/sources/{integration:guid}/revoke", RevokeSourceAsync);
         g.MapGet("/projects/{id:guid}/dead-letters", DeadLettersAsync);
@@ -172,6 +173,23 @@ public static class OpsApi
         if (access.Role != "owner") return Results.Forbid();
         await using var cmd = new NpgsqlCommand("update projects set hidden = @h where id = @p", conn);
         cmd.Parameters.AddWithValue("h", body.Hidden);
+        cmd.Parameters.AddWithValue("p", id);
+        await cmd.ExecuteNonQueryAsync(ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>Repoyu Relay'den kaldırır (yalnız sahip): proje arşivlenir, kaynakları durur, geçmiş silinmez.</summary>
+    static async Task<IResult> ArchiveAsync(Guid id, ClaimsPrincipal user, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (Authz.UserId(user) is not { } uid) return Results.Unauthorized();
+        await using var conn = await db.OpenConnectionAsync(ct);
+        var access = await Authz.ProjectAsync(conn, uid, id, ct: ct);
+        if (access is null) return Results.NotFound();
+        if (access.Role != "owner") return Results.Forbid();
+        await using var cmd = new NpgsqlCommand("""
+            update projects set archived_at = now(), hidden = true where id = @p;
+            update project_sources set status = 'removed' where project_id = @p;
+            """, conn);
         cmd.Parameters.AddWithValue("p", id);
         await cmd.ExecuteNonQueryAsync(ct);
         return Results.NoContent();

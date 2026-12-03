@@ -73,7 +73,10 @@ public static class GitHubWebhook
                 var rid = r?["id"]?.ToString();
                 if (rid is null) continue;
                 await using var cmd = new NpgsqlCommand(
-                    "update project_sources set status = 'active' where integration_id = @i and source_ref = @r", conn, tx);
+                    """
+                    with s as (update project_sources set status = 'active' where integration_id = @i and source_ref = @r returning project_id)
+                    update projects p set archived_at = null, hidden = false from s where p.id = s.project_id
+                    """, conn, tx);
                 cmd.Parameters.AddWithValue("i", integrationId);
                 cmd.Parameters.AddWithValue("r", rid);
                 if (await cmd.ExecuteNonQueryAsync(ct) == 0) added.Add((rid, r!["name"]?.ToString() ?? rid));

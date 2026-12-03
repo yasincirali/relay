@@ -52,7 +52,7 @@ public static class Bridge
         if (string.IsNullOrEmpty(repo) || repo.Length > 100) return null;
         await using var cmd = new NpgsqlCommand("""
             select i.workspace_id, i.id, p.id from integrations i
-            join projects p on p.workspace_id = i.workspace_id and p.slug = @s
+            join projects p on p.workspace_id = i.workspace_id and p.slug = @s and p.archived_at is null
             where i.token_hash = @h and i.status = 'active' and i.kind = 'claude_bridge' and i.external_id = 'workspace'
             """, conn, tx);
         cmd.Parameters.AddWithValue("h", hash);
