@@ -10,8 +10,6 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /healthz
     envVars:
-      - key: PORT
-        value: "8080"
       - key: ConnectionStrings__Relay
         fromDatabase:
           name: relay-db
