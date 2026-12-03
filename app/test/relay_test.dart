@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:relay/main.dart';
+import 'package:relay/widgets/office_stage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Örnek veriyle (assets/demo, sunucunun reducer'ından üretilmiş) ekran kabulleri:
 /// 320/390/430 genişlik, %200 metin, Hareketi Azalt, karar kaydı ≠ uygulama, 44 pt hedef.
-Future<void> pumpApp(WidgetTester t, {double width = 390, double text = 1, bool reduceMotion = false, int tab = 0}) async {
+Future<void> pumpApp(WidgetTester t, {double width = 390, double text = 1, bool reduceMotion = false, int tab = 1}) async {
   SharedPreferences.setMockInitialValues({});
   t.view.physicalSize = Size(width * 3, 844 * 3);
   t.view.devicePixelRatio = 3;
@@ -73,7 +74,7 @@ void main() {
   });
 
   testWidgets('Yayınlar: CI, Apple ve grup ayrı halkalar; teste hazır yalnız hepsi doğrulanınca', (t) async {
-    await pumpApp(t, tab: 3);
+    await pumpApp(t, tab: 4);
     expect(find.text('Teste hazır'), findsOneWidget);
     expect(find.text('CI başarılı'), findsOneWidget);
     expect(find.text('Apple geçerli'), findsOneWidget);
@@ -93,7 +94,7 @@ void main() {
 
 void boardTests() {
   testWidgets('Pano: projeler arası sayılar, ajanın işi ve aşaması, ofise dönüş', (t) async {
-    await pumpApp(t, tab: 4);
+    await pumpApp(t, tab: 0);
     for (var i = 0; i < 20 && find.text('Sprint panosu').evaluate().isEmpty; i++) {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await t.pump(const Duration(milliseconds: 20));
@@ -105,6 +106,9 @@ void boardTests() {
     expect(find.text('Sprint panosu'), findsOneWidget);
     expect(find.textContaining('karar bekliyor'), findsWidgets);
     expect(find.textContaining('Ada · Lider'), findsOneWidget);
+    // Açık karar projeden bağımsız en üstte; kartta mini ofis var.
+    expect(find.textContaining('· karar bekliyor', findRichText: true), findsOneWidget);
+    expect(find.byType(OfficeStage), findsWidgets);
     expect(t.takeException(), isNull);
     await t.tap(find.text('Ofise git'));
     await t.pump(const Duration(milliseconds: 50));

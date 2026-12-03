@@ -58,8 +58,11 @@ class BoardCounts {
 }
 
 class BoardScreen extends ConsumerWidget {
-  const BoardScreen({super.key, required this.onOpenProject});
+  const BoardScreen({super.key, required this.onOpenProject, required this.onOpenDecision});
   final void Function(String projectId) onOpenProject;
+
+  /// Hangi projeden gelirse gelsin açık karar panonun en üstünde; dokununca o projenin kararı.
+  final void Function(String projectId) onOpenDecision;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -103,6 +106,11 @@ class BoardScreen extends ConsumerWidget {
               int sum(int Function(BoardCounts) f) =>
                   counts.fold(0, (a, c) => a + f(c));
               return [
+                for (final e in list)
+                  if (e.snap?.openDecision case final d?) ...[
+                    _DecisionStrip(project: e.name, question: d.question, onTap: () => onOpenDecision(e.id)),
+                    const SizedBox(height: RS.sm),
+                  ],
                 Wrap(
                   spacing: RS.sm,
                   runSpacing: RS.sm,
@@ -175,6 +183,53 @@ class _Stat extends StatelessWidget {
   );
 }
 
+/// Kehribar karar şeridi: ikon + proje + soru, rengin tek başına anlam taşımadığı satır.
+class _DecisionStrip extends StatelessWidget {
+  const _DecisionStrip({required this.project, required this.question, required this.onTap});
+  final String project, question;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      label: '$project, karar bekliyor: $question',
+      excludeSemantics: true,
+      child: Material(
+        color: RC.amber,
+        borderRadius: BorderRadius.circular(RS.radius),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(RS.radius),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: RS.minTouch),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: RS.md, vertical: RS.sm),
+              child: Row(children: [
+                const Icon(Icons.front_hand_outlined, color: RC.ink),
+                const SizedBox(width: RS.sm),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: '$project · karar bekliyor\n', style: const TextStyle(fontWeight: FontWeight.w600)),
+                      TextSpan(text: question),
+                    ]),
+                    style: t.bodyMedium?.copyWith(color: RC.ink),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: RC.ink),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ProjectCard extends StatelessWidget {
   const _ProjectCard({required this.entry, required this.onOpen});
   final BoardEntry entry;
@@ -216,6 +271,9 @@ class _ProjectCard extends StatelessWidget {
             else ...[
               if (s.sprint?.goal case final g? when g.isNotEmpty)
                 Text(g, style: t.bodyMedium?.copyWith(color: RC.textMuted)),
+              const SizedBox(height: RS.md),
+              // Mini ofis: aynı sahne, aynı kanıt kuralı. Masaya dokunmak o projenin ofisine götürür.
+              OfficeStage(snapshot: s, onActorTap: (_) => onOpen()),
               const SizedBox(height: RS.md),
               _Flow(BoardCounts(s)),
               const SizedBox(height: RS.md),

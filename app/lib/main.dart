@@ -23,7 +23,7 @@ class RelayApp extends StatelessWidget {
 
 /// Testte MediaQuery dışarıdan verilir (genişlik, metin ölçeği, Hareketi Azalt).
 class RelayAppForTest extends StatelessWidget {
-  const RelayAppForTest({super.key, this.tab = 0});
+  const RelayAppForTest({super.key, this.tab = 1});
   final int tab;
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -33,7 +33,9 @@ class RelayAppForTest extends StatelessWidget {
   );
 }
 
-/// Alt menü: Ofis · Akış · İşler · Yayınlar (§03 Gezinme). Sabit; sekme durumu korunur.
+/// Alt menü: Pano · Ofis · Akış · İşler · Yayınlar. Sabit; sekme durumu korunur.
+/// Pano ilk sekme (yasin 2026-12-03): 2-3 proje paralel çalışırken önce "nerede ne oluyor" görünür,
+/// karta dokununca o projenin ofisine girilir (§03'teki dört sekmeye beşinci olarak eklendi).
 class RelayShell extends ConsumerStatefulWidget {
   const RelayShell({
     super.key,
@@ -49,10 +51,17 @@ class RelayShell extends ConsumerStatefulWidget {
 }
 
 class _RelayShellState extends ConsumerState<RelayShell> {
-  late int _tab = widget.openDecisions ? 1 : widget.initialTab;
+  late int _tab = widget.openDecisions ? 2 : widget.initialTab;
   late FeedFilter _filter = widget.openDecisions
       ? FeedFilter.mine
       : FeedFilter.all;
+
+  Future<void> _select(String id) async {
+    final c = ref.read(connectionProvider);
+    if (c != null && !c.demo && c.projectId != id) {
+      await ref.read(connectionProvider.notifier).selectProject(id);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -68,10 +77,23 @@ class _RelayShellState extends ConsumerState<RelayShell> {
               index: _tab,
               children: [
                 for (final (i, screen) in <Widget>[
+                  BoardScreen(
+                    onOpenProject: (id) async {
+                      await _select(id);
+                      setState(() => _tab = 1);
+                    },
+                    onOpenDecision: (id) async {
+                      await _select(id);
+                      setState(() {
+                        _tab = 2;
+                        _filter = FeedFilter.mine;
+                      });
+                    },
+                  ),
                   OfficeScreen(
-                    onOpenFeed: () => setState(() => _tab = 1),
+                    onOpenFeed: () => setState(() => _tab = 2),
                     onOpenDecision: () => setState(() {
-                      _tab = 1;
+                      _tab = 2;
                       _filter = FeedFilter.mine;
                     }),
                   ),
@@ -81,17 +103,6 @@ class _RelayShellState extends ConsumerState<RelayShell> {
                   ),
                   const WorksScreen(),
                   const ReleasesScreen(),
-                  BoardScreen(
-                    onOpenProject: (id) async {
-                      final c = ref.read(connectionProvider);
-                      if (c != null && !c.demo && c.projectId != id) {
-                        await ref
-                            .read(connectionProvider.notifier)
-                            .selectProject(id);
-                      }
-                      setState(() => _tab = 0);
-                    },
-                  ),
                 ].indexed)
                   TickerMode(enabled: i == _tab, child: screen),
               ],
@@ -103,6 +114,11 @@ class _RelayShellState extends ConsumerState<RelayShell> {
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard_rounded),
+            label: 'Pano',
+          ),
           NavigationDestination(
             icon: Icon(Icons.apartment_outlined),
             selectedIcon: Icon(Icons.apartment_rounded),
@@ -122,11 +138,6 @@ class _RelayShellState extends ConsumerState<RelayShell> {
             icon: Icon(Icons.rocket_launch_outlined),
             selectedIcon: Icon(Icons.rocket_launch_rounded),
             label: 'Yayınlar',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard_rounded),
-            label: 'Pano',
           ),
         ],
       ),
