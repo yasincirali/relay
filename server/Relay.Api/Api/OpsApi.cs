@@ -21,6 +21,7 @@ public static class OpsApi
         g.MapPut("/me/projects/{id:guid}/notifications", PutNotificationsAsync);
         g.MapDelete("/me/projects/{id:guid}/notifications", DeleteNotificationsAsync);
         g.MapGet("/projects/{id:guid}/sources", SourcesAsync);
+        g.MapPut("/projects/{id:guid}/visibility", VisibilityAsync);
         g.MapPost("/projects/{id:guid}/sources/{integration:guid}/revoke", RevokeSourceAsync);
         g.MapGet("/projects/{id:guid}/dead-letters", DeadLettersAsync);
         g.MapPost("/projects/{id:guid}/dead-letters/requeue", RequeueAsync);
@@ -156,6 +157,23 @@ public static class OpsApi
                 ["revocable"] = r.GetString(1) != "relay" && access.Role == "owner",
             });
         return Results.Ok(new JsonObject { ["sources"] = list, ["can_manage"] = access.Role == "owner" });
+    }
+
+    public sealed record Visibility(bool Hidden);
+
+    /// <summary>Pano'da göster/gizle (2026-12-04, akış A). Yalnız sahip; olay alımı sürer, yalnız görünüm.</summary>
+    static async Task<IResult> VisibilityAsync(Guid id, Visibility body, ClaimsPrincipal user, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (Authz.UserId(user) is not { } uid) return Results.Unauthorized();
+        await using var conn = await db.OpenConnectionAsync(ct);
+        var access = await Authz.ProjectAsync(conn, uid, id, ct: ct);
+        if (access is null) return Results.NotFound();
+        if (access.Role != "owner") return Results.Forbid();
+        await using var cmd = new NpgsqlCommand("update projects set hidden = @h where id = @p", conn);
+        cmd.Parameters.AddWithValue("h", body.Hidden);
+        cmd.Parameters.AddWithValue("p", id);
+        await cmd.ExecuteNonQueryAsync(ct);
+        return Results.NoContent();
     }
 
     static async Task<IResult> RevokeSourceAsync(Guid id, Guid integration, ClaimsPrincipal user, NpgsqlDataSource db, CancellationToken ct)

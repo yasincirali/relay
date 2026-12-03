@@ -22,6 +22,7 @@ public sealed class TestHost : IAsyncLifetime
     public Projector Projector => Factory.Services.GetRequiredService<Projector>();
     public FakeHandler PushFake { get; } = new();
     public FakeHandler AppleFake { get; } = new();
+    public FakeHandler GitHubFake { get; } = new();
     public IConfiguration Config => Factory.Services.GetRequiredService<IConfiguration>();
 
     public async Task InitializeAsync()
@@ -52,6 +53,7 @@ public sealed class TestHost : IAsyncLifetime
             // Dış servisler (push servisi, App Store Connect) testte sahte; ağ yok.
             services.AddHttpClient("push").ConfigurePrimaryHttpMessageHandler(() => PushFake);
             services.AddHttpClient("apple").ConfigurePrimaryHttpMessageHandler(() => AppleFake);
+            services.AddHttpClient("github").ConfigurePrimaryHttpMessageHandler(() => GitHubFake);
         }));
         _ = Factory.Server;
     }

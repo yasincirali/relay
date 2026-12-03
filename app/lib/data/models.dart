@@ -353,6 +353,9 @@ class ProjectSummary {
   String get role => json['role'] ?? 'viewer';
   int get openDecisions => (json['open_decisions'] as num?)?.toInt() ?? 0;
   DateTime? get lastVerifiedAt => DateTime.tryParse(json['last_verified_at']?.toString() ?? '')?.toLocal();
+
+  /// Sahip Pano'dan gizlediyse (olaylar yine yazılır).
+  bool get hidden => json['hidden'] == true;
 }
 
 /// Projeye bağlı veri kaynağı (GitHub, Claude köprüsü, CI manifesti, Codex, Apple, Relay).

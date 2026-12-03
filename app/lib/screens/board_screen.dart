@@ -22,7 +22,7 @@ final boardProvider = FutureProvider<List<BoardEntry>>((ref) async {
     final s = await ref.watch(sourceProvider).snapshot();
     return [(id: s.projectId, name: s.projectName, snap: s)];
   }
-  final projects = await RelayApi(c.baseUrl, c.token).projects();
+  final projects = [for (final p in await RelayApi(c.baseUrl, c.token).projects()) if (!p.hidden) p];
   return Future.wait(
     projects.map((p) async {
       try {

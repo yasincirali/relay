@@ -3,10 +3,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/browser.dart';
 import '../data/connection.dart';
 import '../data/models.dart';
 import '../data/push.dart';
 import '../labels.dart';
+import '../screens/board_screen.dart';
 import '../screens/connect_screen.dart';
 import '../theme.dart';
 
@@ -49,6 +51,14 @@ class _ProjectMenu extends ConsumerWidget {
               },
             ),
           const Divider(),
+          ListTile(
+            minTileHeight: RS.minTouch,
+            leading: const Icon(Icons.dashboard_customize_outlined),
+            title: const Text('Pano\'daki projeler'),
+            subtitle: const Text('Göster, gizle ya da GitHub\'dan repo ekle'),
+            enabled: api != null,
+            onTap: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const BoardProjectsSheet()),
+          ),
           ListTile(
             minTileHeight: RS.minTouch,
             leading: const Icon(Icons.notifications_outlined),
@@ -380,6 +390,83 @@ class _SourcesSheetState extends ConsumerState<SourcesSheet> {
           ],
           if (_msg != null)
             Semantics(liveRegion: true, child: Text(_msg!, style: t.bodyMedium?.copyWith(color: RC.textMuted))),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Pano'da hangi projeler görünsün (2026-12-04, akış A). Gizlemek yalnız görünümdür; olaylar yazılmaya devam eder.
+/// Yeni repo GitHub'daki kurulum sayfasından eklenir, sunucu kendiliğinden proje açar.
+class BoardProjectsSheet extends ConsumerStatefulWidget {
+  const BoardProjectsSheet({super.key});
+  @override
+  ConsumerState<BoardProjectsSheet> createState() => _BoardProjectsSheetState();
+}
+
+class _BoardProjectsSheetState extends ConsumerState<BoardProjectsSheet> {
+  List<ProjectSummary>? _list;
+  String? _app, _error;
+  final _hidden = <String, bool>{};
+
+  @override
+  void initState() {
+    super.initState();
+    final api = ref.read(apiProvider);
+    if (api == null) return;
+    api.projects().then((l) => mounted ? setState(() => _list = l) : null, onError: (_) => mounted ? setState(() => _error = 'Projeler alınamadı.') : null);
+    api.githubApp().then((a) => mounted ? setState(() => _app = a) : null, onError: (_) {});
+  }
+
+  Future<void> _toggle(ProjectSummary p, bool show) async {
+    setState(() => _hidden[p.id] = !show);
+    try {
+      await ref.read(apiProvider)!.setHidden(p.id, !show);
+      ref.invalidate(boardProvider);
+    } catch (_) {
+      if (mounted) setState(() { _hidden.remove(p.id); _error = 'Kaydedilemedi. Bu ayarı yalnız sahip değiştirebilir.'; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final list = _list;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        child: ListView(shrinkWrap: true, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(RS.lg, RS.md, RS.lg, RS.xs),
+            child: Text('Pano\'daki projeler', style: t.titleMedium?.copyWith(color: RC.text)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(RS.lg, 0, RS.lg, RS.sm),
+            child: Text('Gizlenen proje Pano\'dan kalkar; PR ve CI olayları yine kaydedilir.', style: t.bodySmall?.copyWith(color: RC.textMuted)),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: RS.lg, vertical: RS.xs),
+              child: Semantics(liveRegion: true, child: Text(_error!, style: t.bodyMedium?.copyWith(color: RC.danger))),
+            ),
+          if (list == null && _error == null) const LinearProgressIndicator(),
+          for (final p in list ?? const <ProjectSummary>[])
+            SwitchListTile(
+              title: Text(p.name),
+              subtitle: Text(p.role == 'owner' ? 'Sahip' : 'Yalnız sahip değiştirebilir'),
+              value: !(_hidden[p.id] ?? p.hidden),
+              onChanged: p.role == 'owner' ? (v) => _toggle(p, v) : null,
+            ),
+          if (_app != null && canRedirect) ...[
+            const Divider(),
+            ListTile(
+              minTileHeight: RS.minTouch,
+              leading: const Icon(Icons.add_rounded),
+              title: const Text('GitHub\'dan repo ekle'),
+              subtitle: const Text('Kurulum sayfasında repoyu seç; Relay projeyi kendisi açar'),
+              onTap: () => redirectTo('https://github.com/apps/${Uri.encodeComponent(_app!)}/installations/new'),
+            ),
+          ],
         ]),
       ),
     );
