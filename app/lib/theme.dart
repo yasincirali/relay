@@ -15,6 +15,23 @@ class RC {
   static const textMuted = Color(0xFFB4B6CC); // ink üstünde ~8.6:1
   static const danger = Color(0xFFFFB4A8); // hata (ikonla birlikte)
   static const onAccent = ink; // nane/kehribar/lavanta üstünde yazı her zaman mürekkep
+
+  // İzometrik ofis sahnesi (yasin 2026-12-03, yön A "yumuşak izometrik vektör"): düz renk, gradyan
+  // yalnız pencerede, neon yok. Yüzey tonları mürekkepten türetildi; ışık soldan, sağ yüzler koyu.
+  static const floor = Color(0xFF1B1E3A);
+  static const floorLine = Color(0xFF252950);
+  static const wallLit = Color(0xFF262A52);
+  static const wallShade = Color(0xFF1F2245);
+  static const deskTop = Color(0xFF3B4078);
+  static const deskLit = Color(0xFF2E3264);
+  static const deskShade = Color(0xFF252852);
+  static const board = Color(0xFF2F3462);
+  static const laptop = Color(0xFFC9CBE0);
+  static const skin = [Color(0xFFF1D3BC), Color(0xFFD9A47E), Color(0xFF9C6A4A)];
+  static const hair = Color(0xFF2B2440);
+  static const leaf = Color(0xFF7FC8A9);
+  static const pot = Color(0xFFB98A6A);
+  static const shadow = Color(0x55000000);
 }
 
 class RS {

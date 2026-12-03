@@ -12,11 +12,11 @@ class RelayApp extends StatelessWidget {
   const RelayApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Relay',
-        debugShowCheckedModeBanner: false,
-        theme: relayTheme(),
-        home: const RelayGate(),
-      );
+    title: 'Relay',
+    debugShowCheckedModeBanner: false,
+    theme: relayTheme(),
+    home: const RelayGate(),
+  );
 }
 
 /// Testte MediaQuery dışarıdan verilir (genişlik, metin ölçeği, Hareketi Azalt).
@@ -25,16 +25,21 @@ class RelayAppForTest extends StatelessWidget {
   final int tab;
   @override
   Widget build(BuildContext context) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: relayTheme(),
-        home: RelayShell(initialTab: tab),
-      );
+    debugShowCheckedModeBanner: false,
+    theme: relayTheme(),
+    home: RelayShell(initialTab: tab),
+  );
 }
 
 /// Alt menü: Ofis · Akış · İşler · Yayınlar (§03 Gezinme). Sabit; sekme durumu korunur.
 class RelayShell extends StatefulWidget {
-  const RelayShell({super.key, this.initialTab = 0, this.openDecisions = false});
+  const RelayShell({
+    super.key,
+    this.initialTab = 0,
+    this.openDecisions = false,
+  });
   final int initialTab;
+
   /// Bildirimden gelindi: kararlar filtresiyle Akış açılır (kartın kendisi orada).
   final bool openDecisions;
   @override
@@ -43,7 +48,9 @@ class RelayShell extends StatefulWidget {
 
 class _RelayShellState extends State<RelayShell> {
   late int _tab = widget.openDecisions ? 1 : widget.initialTab;
-  late FeedFilter _filter = widget.openDecisions ? FeedFilter.mine : FeedFilter.all;
+  late FeedFilter _filter = widget.openDecisions
+      ? FeedFilter.mine
+      : FeedFilter.all;
 
   @override
   Widget build(BuildContext context) {
@@ -54,18 +61,28 @@ class _RelayShellState extends State<RelayShell> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
-            child: IndexedStack(index: _tab, children: [
-          OfficeScreen(
-            onOpenFeed: () => setState(() => _tab = 1),
-            onOpenDecision: () => setState(() {
-              _tab = 1;
-              _filter = FeedFilter.mine;
-            }),
-          ),
-          FeedScreen(filter: _filter, onFilter: (f) => setState(() => _filter = f)),
-          const WorksScreen(),
-          const ReleasesScreen(),
-            ]),
+            // Görünmeyen sekmenin saati durur: ofis karakterleri arka planda pil yakmaz.
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                for (final (i, screen) in <Widget>[
+                  OfficeScreen(
+                    onOpenFeed: () => setState(() => _tab = 1),
+                    onOpenDecision: () => setState(() {
+                      _tab = 1;
+                      _filter = FeedFilter.mine;
+                    }),
+                  ),
+                  FeedScreen(
+                    filter: _filter,
+                    onFilter: (f) => setState(() => _filter = f),
+                  ),
+                  const WorksScreen(),
+                  const ReleasesScreen(),
+                ].indexed)
+                  TickerMode(enabled: i == _tab, child: screen),
+              ],
+            ),
           ),
         ),
       ),
@@ -73,10 +90,26 @@ class _RelayShellState extends State<RelayShell> {
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.apartment_outlined), selectedIcon: Icon(Icons.apartment_rounded), label: 'Ofis'),
-          NavigationDestination(icon: Icon(Icons.view_list_outlined), selectedIcon: Icon(Icons.view_list_rounded), label: 'Akış'),
-          NavigationDestination(icon: Icon(Icons.checklist_outlined), selectedIcon: Icon(Icons.checklist_rounded), label: 'İşler'),
-          NavigationDestination(icon: Icon(Icons.rocket_launch_outlined), selectedIcon: Icon(Icons.rocket_launch_rounded), label: 'Yayınlar'),
+          NavigationDestination(
+            icon: Icon(Icons.apartment_outlined),
+            selectedIcon: Icon(Icons.apartment_rounded),
+            label: 'Ofis',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.view_list_outlined),
+            selectedIcon: Icon(Icons.view_list_rounded),
+            label: 'Akış',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.checklist_outlined),
+            selectedIcon: Icon(Icons.checklist_rounded),
+            label: 'İşler',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.rocket_launch_outlined),
+            selectedIcon: Icon(Icons.rocket_launch_rounded),
+            label: 'Yayınlar',
+          ),
         ],
       ),
     );

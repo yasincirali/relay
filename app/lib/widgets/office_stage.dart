@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 
 import '../data/models.dart';
@@ -9,14 +10,14 @@ import '../theme.dart';
 
 /// Masa yerleri, 0..1 koordinatta (§04 Render). Sahne değişirse yalnız bu tablo.
 const deskPositions = <String, Offset>{
-  'lead': Offset(0.17, 0.47),
-  'owner': Offset(0.83, 0.47),
-  'dev': Offset(0.17, 0.83),
-  'review': Offset(0.50, 0.83),
-  'release': Offset(0.83, 0.83),
+  'lead': Offset(0.17, 0.42),
+  'owner': Offset(0.83, 0.42),
+  'dev': Offset(0.17, 0.80),
+  'review': Offset(0.50, 0.80),
+  'release': Offset(0.83, 0.80),
 };
-const presentationRoom = Rect.fromLTRB(0.36, 0.33, 0.64, 0.56);
-const corridorY = 0.66;
+const presentationRoom = Rect.fromLTRB(0.36, 0.30, 0.64, 0.52);
+const corridorY = 0.62;
 
 /// Ofiste çalan tek hareket. Aynı anda bir rota (§04 Tempo).
 class StageMove {
@@ -49,8 +50,21 @@ Offset? targetOf(Snapshot s, RelayEvent e) {
   return d == null ? null : deskPositions[d];
 }
 
-/// Ofis sahnesi. Statik katman (pencere, mobilya) RepaintBoundary içinde bir kez çizilir;
-/// rota ve aktörler üstte ayrı katman (§04 Render). Metin ve dokunma alanları widget ağacında.
+/// İzometrik izdüşüm (yön A, yasin 2026-12-03): zemin ızgarası (gx, gy) 0..1 → sahne 0..1.
+/// Eğim 2:1 dimetrik; arka köşe üstte ortada, duvarlar iki arka kenardan yükselir.
+// _isoY = 0.31 × en/boy oranı (1,25): pikselde 2:1 eğim.
+const _stageAspect = 1.25;
+const _isoX = 0.62, _isoY = 0.3875, _backY = 0.12, _wallH = 0.2;
+Offset isoPoint(double gx, double gy) => Offset(0.5 + (gx - gy) * _isoX, _backY + (gx + gy) * _isoY);
+
+/// Masa geometrisi aktör kutusu ve boş masa için ortak: kutu genişliğine oranla.
+const _deskHalfW = 0.40, _deskTopY = 0.70, _deskDepth = 0.08;
+
+Size figureBox(double pin) => Size(pin * 1.7, pin * 1.55);
+
+/// Ofis sahnesi. Statik katman (duvar, pencere, pano, zemin, boş masalar) RepaintBoundary içinde
+/// bir kez çizilir; aktörler kendi RepaintBoundary'lerinde döngüyle canlanır (§04 Render).
+/// Metin ve dokunma alanları widget ağacında; sahne ekran okuyucuya kapalı, liste açık.
 class OfficeStage extends StatelessWidget {
   const OfficeStage({super.key, required this.snapshot, this.move, required this.onActorTap});
   final Snapshot snapshot;
@@ -64,9 +78,10 @@ class OfficeStage extends StatelessWidget {
     // Aynı anda en fazla altı görünür rol; kalanı +N listesinde (§02 A).
     final visible = snapshot.actors.where((a) => a.desk != null && deskPositions.containsKey(a.desk)).take(6).toList();
     final hidden = snapshot.actors.length - visible.length;
+    final occupied = {for (final a in visible) a.desk!};
 
     return AspectRatio(
-      aspectRatio: 10 / 7,
+      aspectRatio: _stageAspect,
       child: LayoutBuilder(builder: (context, c) {
         final size = Size(c.maxWidth, c.maxHeight);
         final pin = (size.width * 0.13).clamp(36.0, 52.0);
@@ -76,7 +91,8 @@ class OfficeStage extends StatelessWidget {
             Positioned.fill(
               child: RepaintBoundary(
                 child: ExcludeSemantics(
-                  child: CustomPaint(painter: _StudioPainter(decisionOpen: decisionOpen, demoLit: demoLit)),
+                  child: CustomPaint(
+                      painter: _StudioPainter(decisionOpen: decisionOpen, demoLit: demoLit, occupied: occupied, pin: pin)),
                 ),
               ),
             ),
@@ -88,6 +104,7 @@ class OfficeStage extends StatelessWidget {
                 size: pin,
                 highlight: move != null && move!.arrived && deskOf(snapshot, move!.event.to) == a.desk,
                 walking: move != null && !move!.arrived && move!.event.from == a.key,
+                askingOwner: a.desk == 'owner' && decisionOpen,
                 onTap: () => onActorTap(a),
               )),
             if (move != null && !move!.arrived) _walker(size, pin),
@@ -115,12 +132,12 @@ class OfficeStage extends StatelessWidget {
     );
   }
 
-  Widget _positioned(Size s, Offset at, double pin, Widget child) => Positioned(
-        left: at.dx * s.width - RS.minTouch,
-        top: at.dy * s.height - pin / 2 - 4,
-        width: RS.minTouch * 2,
-        child: child,
-      );
+  // Kutu, masa merkezi masa noktasına oturacak şekilde yerleşir; dokunma alanı en az 88 pt geniş.
+  Widget _positioned(Size s, Offset at, double pin, Widget child) {
+    final box = figureBox(pin);
+    final w = math.max(RS.minTouch * 2, box.width);
+    return Positioned(left: at.dx * s.width - w / 2, top: at.dy * s.height - box.height * _deskTopY, width: w, child: child);
+  }
 
   Widget _walker(Size s, double pin) {
     final from = deskPositions[deskOf(snapshot, move!.event.from)];
@@ -130,77 +147,150 @@ class OfficeStage extends StatelessWidget {
     final metric = path.computeMetrics().first;
     final tan = metric.getTangentForOffset(metric.length * move!.progress)!;
     final actor = snapshot.actor(move!.event.from);
-    final r = pin * 0.42;
+    final w = pin * 0.95, h = pin * 1.25;
+    // Ayaklar rota üstünde; adım evresi yürüyüş ilerlemesinden, ayrı saat yok.
     return Positioned(
-      left: tan.position.dx - r,
-      top: tan.position.dy - r,
-      width: r * 2,
-      height: r * 2,
-      child: ExcludeSemantics(child: CustomPaint(painter: AvatarPainter(actor?.silhouette, actor?.role ?? 'agent', ring: RC.mint))),
+      left: tan.position.dx - w / 2,
+      top: tan.position.dy - h * 0.94,
+      width: w,
+      height: h,
+      child: ExcludeSemantics(
+        child: CustomPaint(
+          painter: WalkerPainter(
+            silhouette: actor?.silhouette,
+            role: actor?.role ?? 'agent',
+            phase: move!.progress * metric.length / (pin * 0.9),
+            facingLeft: tan.vector.dx < 0,
+            carry: _eventColor(move!.event.type),
+          ),
+        ),
+      ),
     );
   }
 }
 
-class _ActorPin extends StatelessWidget {
+Color _eventColor(String type) => switch (type) {
+      'owner.decision_requested' => RC.amber,
+      'work.consult_requested' => RC.lavender,
+      _ => RC.mint,
+    };
+
+/// Ajanın masadaki pozu. Kanıta bağlı: yalnız sunucudaki ajan durumu ve açık karar.
+enum Pose { typing, resting, stopped, unknown, raisingHand }
+
+Pose poseFor(String state, {bool askingOwner = false}) {
+  if (askingOwner) return Pose.raisingHand;
+  return switch (state) {
+    'active' => Pose.typing,
+    'completed' => Pose.resting,
+    'interrupted' => Pose.stopped,
+    _ => Pose.unknown,
+  };
+}
+
+class _ActorPin extends StatefulWidget {
   const _ActorPin({
     required this.actor,
     required this.state,
     required this.size,
     required this.highlight,
     required this.walking,
+    required this.askingOwner,
     required this.onTap,
   });
   final Actor actor;
   final AgentState state;
   final double size;
-  final bool highlight, walking;
+  final bool highlight, walking, askingOwner;
   final VoidCallback onTap;
 
   @override
+  State<_ActorPin> createState() => _ActorPinState();
+}
+
+class _ActorPinState extends State<_ActorPin> with SingleTickerProviderStateMixin {
+  // Tek döngü: yazma, nefes, el sallama aynı saatten. Hareketi Azalt'ta ya da durağan pozda saat durur.
+  late final AnimationController _loop = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+
+  Pose get _pose => poseFor(widget.state.state, askingOwner: widget.askingOwner);
+
+  void _sync() {
+    final moving = !RM.of(context).reduce && !widget.walking && (_pose == Pose.typing || _pose == Pose.raisingHand);
+    if (moving && !_loop.isAnimating) {
+      _loop.repeat();
+    } else if (!moving && _loop.isAnimating) {
+      _loop.stop();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_ActorPin old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _loop.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final look = agentLook(state.state);
+    final look = agentLook(widget.state.state);
     final rm = RM.of(context);
+    final box = figureBox(widget.size);
+    final label = widget.askingOwner ? 'senden karar bekliyor' : look.label;
     return Semantics(
       button: true,
-      label: '${actor.name}, ${roleTr(actor.role)}, ${look.label}',
+      label: '${widget.actor.name}, ${roleTr(widget.actor.role)}, $label',
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         borderRadius: BorderRadius.circular(RS.radius),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: RS.minTouch, minWidth: RS.minTouch),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            AnimatedOpacity(
-              opacity: walking ? 0.25 : 1,
-              duration: rm.arrive,
-              child: Stack(clipBehavior: Clip.none, children: [
-                AnimatedContainer(
-                  duration: rm.arrive,
-                  width: size,
-                  height: size,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: highlight ? [BoxShadow(color: RC.mint.withValues(alpha: 0.6), blurRadius: 16, spreadRadius: 2)] : null,
-                  ),
-                  child: CustomPaint(painter: AvatarPainter(actor.silhouette, actor.role, ring: highlight ? RC.mint : null)),
-                ),
-                Positioned(
-                  right: -4,
-                  bottom: -2,
-                  child: Container(
-                    decoration: const BoxDecoration(color: RC.ink, shape: BoxShape.circle),
-                    padding: const EdgeInsets.all(1),
-                    child: Icon(look.icon, size: 15, color: look.color),
+            Stack(clipBehavior: Clip.none, children: [
+              RepaintBoundary(
+                child: SizedBox(
+                  width: box.width,
+                  height: box.height,
+                  child: CustomPaint(
+                    painter: DeskFigurePainter(
+                      silhouette: widget.actor.silhouette,
+                      role: widget.actor.role,
+                      // Yürürken masa boş kalır: kişi rotada, sandalye bekliyor.
+                      pose: widget.walking ? null : _pose,
+                      highlight: widget.highlight,
+                      loop: _loop,
+                      reduce: rm.reduce,
+                    ),
                   ),
                 ),
-              ]),
-            ),
-            const SizedBox(height: 2),
+              ),
+              Positioned(
+                right: 0,
+                top: box.height * 0.18,
+                child: Container(
+                  decoration: const BoxDecoration(color: RC.ink, shape: BoxShape.circle),
+                  padding: const EdgeInsets.all(1),
+                  child: Icon(widget.askingOwner ? Icons.front_hand_outlined : look.icon,
+                      size: 15, color: widget.askingOwner ? RC.amber : look.color),
+                ),
+              ),
+            ]),
             // Ad etiketi kendi koyu zemininde: masa (kehribar dahil) arkada kalsa da kontrast korunur.
             ExcludeSemantics(
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                 decoration: BoxDecoration(color: RC.ink.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(6)),
-                child: Text(actor.name,
+                child: Text(widget.actor.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(color: RC.text, fontWeight: FontWeight.w600)),
@@ -213,142 +303,277 @@ class _ActorPin extends StatelessWidget {
   }
 }
 
-/// Avatar: saç/siluet ve rol şekli renkten bağımsız ayrışır (24 px'te de, §02 Görsel brief).
-class AvatarPainter extends CustomPainter {
-  AvatarPainter(this.silhouette, this.role, {this.ring});
+Color roleColor(String role) => switch (role) {
+      'owner' => RC.amber,
+      'lead' => RC.lavender,
+      'reviewer' => const Color(0xFF9FD3F5),
+      'release' => RC.mint,
+      _ => const Color(0xFFE8C8B0),
+    };
+
+/// Siluet → ten tonu: aynı ajan her ekranda aynı görünür, rastgele değil.
+Color skinFor(String? silhouette) => RC.skin[(silhouette ?? '').length % RC.skin.length];
+
+/// İzometrik masa: üst yüz + iki ön yüz (ışık soldan). [c] masa merkezi, [hw] yarım genişlik.
+void paintDesk(Canvas canvas, Offset c, double hw, double depth, {Color top = RC.deskTop}) {
+  final hh = hw * 0.5;
+  final l = c.translate(-hw, 0), r = c.translate(hw, 0), f = c.translate(0, hh), b = c.translate(0, -hh);
+  canvas.drawPath(Path()..addPolygon([l, f, f.translate(0, depth), l.translate(0, depth)], true), Paint()..color = RC.deskLit);
+  canvas.drawPath(Path()..addPolygon([f, r, r.translate(0, depth), f.translate(0, depth)], true), Paint()..color = RC.deskShade);
+  canvas.drawPath(Path()..addPolygon([l, b, r, f], true), Paint()..color = top);
+}
+
+void _paintHead(Canvas canvas, Offset head, double hr, String? silhouette, {required bool eyesOpen, bool smile = false, bool down = false}) {
+  final hair = Paint()..color = RC.hair;
+  switch (silhouette) {
+    case 'bun':
+      canvas.drawCircle(head.translate(0, -hr * 1.1), hr * 0.45, hair);
+    case 'curly':
+      for (final dx in [-0.8, 0.0, 0.8]) {
+        canvas.drawCircle(head.translate(dx * hr, -hr * 0.72), hr * 0.48, hair);
+      }
+  }
+  canvas.drawCircle(head, hr, Paint()..color = skinFor(silhouette));
+  final top = Rect.fromCircle(center: head, radius: hr * 1.03);
+  switch (silhouette) {
+    case 'cap':
+      canvas.drawArc(top, math.pi, math.pi, true, hair);
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(head.dx - hr * 0.2, head.dy - hr * 0.14, hr * 1.35, hr * 0.24), Radius.circular(hr * 0.1)), hair);
+    case 'beanie':
+      canvas.drawArc(Rect.fromCircle(center: head, radius: hr * 1.08), math.pi, math.pi, true, Paint()..color = RC.lavender);
+      canvas.drawRect(Rect.fromLTWH(head.dx - hr * 1.08, head.dy - hr * 0.22, hr * 2.16, hr * 0.26), hair);
+    case 'glasses':
+      canvas.drawArc(top, math.pi * 1.05, math.pi * 0.9, true, hair);
+    default:
+      canvas.drawArc(top, math.pi * 1.02, math.pi * 0.96, true, hair);
+  }
+  final ey = head.dy + hr * (down ? 0.32 : 0.14);
+  final ex = hr * 0.38;
+  final eye = Paint()..color = RC.hair..strokeWidth = math.max(1.2, hr * 0.12)..strokeCap = StrokeCap.round;
+  for (final sx in [-1.0, 1.0]) {
+    final p = Offset(head.dx + sx * ex, ey);
+    if (eyesOpen) {
+      canvas.drawCircle(p, math.max(1.1, hr * 0.1), eye);
+    } else {
+      canvas.drawLine(p.translate(-hr * 0.1, 0), p.translate(hr * 0.1, 0), eye);
+    }
+  }
+  if (silhouette == 'glasses') {
+    final g = Paint()..color = RC.hair..style = PaintingStyle.stroke..strokeWidth = math.max(1.0, hr * 0.1);
+    canvas.drawCircle(Offset(head.dx - ex, ey), hr * 0.27, g);
+    canvas.drawCircle(Offset(head.dx + ex, ey), hr * 0.27, g);
+  }
+  if (smile) {
+    canvas.drawArc(Rect.fromCenter(center: Offset(head.dx, head.dy + hr * 0.42), width: hr * 0.5, height: hr * 0.3), 0.2, math.pi - 0.4, false,
+        Paint()..color = RC.hair..style = PaintingStyle.stroke..strokeWidth = math.max(1.0, hr * 0.09)..strokeCap = StrokeCap.round);
+  }
+}
+
+/// Masadaki karakter: iri baş, kısa gövde, dizüstü önünde. Pozlar sunucu durumundan (Pose).
+/// Saat [loop] ise repaint dinleyicisi: widget yeniden kurulmaz, yalnız bu katman boyanır.
+class DeskFigurePainter extends CustomPainter {
+  DeskFigurePainter({this.silhouette, required this.role, required this.pose, this.highlight = false, required this.loop, this.reduce = false})
+      : super(repaint: loop);
   final String? silhouette;
   final String role;
-  final Color? ring;
-
-  static Color body(String role) => switch (role) {
-        'owner' => RC.amber,
-        'lead' => RC.lavender,
-        'reviewer' => const Color(0xFF9FD3F5),
-        'release' => RC.mint,
-        _ => const Color(0xFFE8C8B0),
-      };
+  final Pose? pose; // null = masa boş (ajan rotada)
+  final bool highlight, reduce;
+  final Animation<double> loop;
 
   @override
   void paint(Canvas canvas, Size s) {
-    final c = s.center(Offset.zero);
-    final r = s.shortestSide / 2;
-    canvas.drawCircle(c, r, Paint()..color = RC.inkRaised);
-    canvas.drawCircle(c, r - 1, Paint()..color = (ring ?? RC.inkLine)..style = PaintingStyle.stroke..strokeWidth = ring == null ? 1.5 : 2.5);
-    canvas.save();
-    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: c, radius: r - 2)));
-    // Omuz: rol şekli (üçgen yaka = iş sahibi, kare = yayın, yuvarlak = diğerleri).
-    final shoulders = Paint()..color = body(role);
-    final top = c.dy + r * 0.35;
-    switch (role) {
-      case 'owner':
-        canvas.drawPath(Path()
-          ..moveTo(c.dx - r, c.dy + r)
-          ..lineTo(c.dx - r * 0.55, top)
-          ..lineTo(c.dx, top + r * 0.3)
-          ..lineTo(c.dx + r * 0.55, top)
-          ..lineTo(c.dx + r, c.dy + r)
-          ..close(), shoulders);
-      case 'release':
-        canvas.drawRect(Rect.fromLTRB(c.dx - r * 0.7, top, c.dx + r * 0.7, c.dy + r), shoulders);
-      default:
-        canvas.drawOval(Rect.fromCenter(center: Offset(c.dx, c.dy + r * 0.95), width: r * 1.6, height: r * 1.3), shoulders);
+    final t = loop.value;
+    final w = s.width, h = s.height, cx = w / 2;
+    final deskC = Offset(cx, h * _deskTopY);
+    final hw = w * _deskHalfW;
+    if (highlight) {
+      canvas.drawOval(Rect.fromCenter(center: deskC.translate(0, h * 0.12), width: w * 0.98, height: h * 0.34),
+          Paint()..color = RC.mint.withValues(alpha: 0.22));
     }
-    canvas.restore();
-    final skin = Paint()..color = const Color(0xFFF1D3BC);
-    final hair = Paint()..color = const Color(0xFF2B2440);
-    final head = Offset(c.dx, c.dy - r * 0.12);
-    final hr = r * 0.34;
-    switch (silhouette) {
-      case 'bun':
-        canvas.drawCircle(Offset(head.dx, head.dy - hr * 1.15), hr * 0.5, hair);
-      case 'curly':
-        for (final dx in [-0.8, 0.0, 0.8]) {
-          canvas.drawCircle(Offset(head.dx + dx * hr, head.dy - hr * 0.75), hr * 0.5, hair);
-        }
+    final p = pose;
+    if (p == null) {
+      paintDesk(canvas, deskC, hw, h * _deskDepth);
+      return;
     }
-    canvas.drawCircle(head, hr, skin);
-    switch (silhouette) {
-      case 'cap':
-        canvas.drawArc(Rect.fromCircle(center: head, radius: hr * 1.02), math.pi, math.pi, true, hair);
-        canvas.drawRect(Rect.fromLTWH(head.dx, head.dy - hr * 0.12, hr * 1.25, hr * 0.22), hair);
-      case 'beanie':
-        canvas.drawArc(Rect.fromCircle(center: head, radius: hr * 1.08), math.pi, math.pi, true, hair);
-        canvas.drawRect(Rect.fromLTWH(head.dx - hr * 1.08, head.dy - hr * 0.2, hr * 2.16, hr * 0.28), Paint()..color = RC.lavender);
-      case 'glasses':
-        canvas.drawArc(Rect.fromCircle(center: head, radius: hr * 1.02), math.pi * 1.05, math.pi * 0.9, true, hair);
-        final g = Paint()..color = hair.color..style = PaintingStyle.stroke..strokeWidth = math.max(1.2, hr * 0.14);
-        canvas.drawCircle(Offset(head.dx - hr * 0.42, head.dy + hr * 0.1), hr * 0.3, g);
-        canvas.drawCircle(Offset(head.dx + hr * 0.42, head.dy + hr * 0.1), hr * 0.3, g);
-      case 'bun' || 'curly':
-        canvas.drawArc(Rect.fromCircle(center: head, radius: hr * 1.02), math.pi, math.pi, true, hair);
+    if (p == Pose.unknown) canvas.saveLayer(Offset.zero & s, Paint()..color = const Color(0x80FFFFFF));
+    final wave = math.sin(t * math.pi * 2);
+    final bob = p == Pose.typing && !reduce ? math.sin(t * math.pi * 4) * h * 0.008 : 0.0;
+    final slump = p == Pose.stopped ? h * 0.03 : 0.0;
+    final lean = p == Pose.resting ? -h * 0.015 : 0.0;
+    final hr = w * 0.19;
+    final head = Offset(cx, h * 0.22 + bob + slump + lean);
+    final shoulderY = h * 0.42 + slump;
+    final body = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(cx, h * 0.52 + slump), width: w * 0.36, height: h * 0.30), Radius.circular(w * 0.12));
+    final bodyPaint = Paint()..color = roleColor(role);
+    canvas.drawRRect(body, bodyPaint);
+
+    final armPaint = Paint()..color = roleColor(role)..strokeWidth = w * 0.075..strokeCap = StrokeCap.round;
+    final skin = Paint()..color = skinFor(silhouette);
+    // Yazarken eller sırayla iner (4 vuruş/döngü); dinlenirken eller masada sabit.
+    final tap = p == Pose.typing && !reduce ? h * 0.018 : 0.0;
+    final handL = Offset(cx - w * 0.21, h * 0.62 + (math.sin(t * math.pi * 8) > 0 ? tap : 0));
+    final handR = Offset(cx + w * 0.21, h * 0.62 + (math.sin(t * math.pi * 8) <= 0 ? tap : 0));
+    canvas.drawLine(Offset(cx - w * 0.16, shoulderY), handL, armPaint);
+    if (p != Pose.raisingHand) canvas.drawLine(Offset(cx + w * 0.16, shoulderY), handR, armPaint);
+
+    _paintHead(canvas, head, hr, silhouette,
+        eyesOpen: p != Pose.stopped && !(t > 0.47 && t < 0.5), smile: p == Pose.resting || p == Pose.raisingHand, down: p == Pose.stopped);
+
+    paintDesk(canvas, deskC, hw, h * _deskDepth);
+    // Dizüstü: kapak sırtı izleyiciye dönük; açıkken ekran ışığı masaya düşer.
+    final lid = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(cx, h * 0.585), width: w * 0.32, height: h * 0.16), Radius.circular(w * 0.02));
+    if (p == Pose.typing) {
+      canvas.drawOval(Rect.fromCenter(center: Offset(cx, h * 0.69), width: w * 0.44, height: h * 0.1), Paint()..color = RC.mint.withValues(alpha: 0.25));
     }
+    canvas.drawRRect(lid, Paint()..color = p == Pose.stopped ? RC.inkLine : RC.laptop);
+    canvas.drawCircle(handL, w * 0.045, skin);
+    if (p != Pose.raisingHand) canvas.drawCircle(handR, w * 0.045, skin);
+
+    if (p == Pose.raisingHand) {
+      // El kaldırma: iş sahibine soru var; hafif sallanma, Hareketi Azalt'ta sabit.
+      final a = reduce ? 0.0 : wave * 0.18;
+      final shoulder = Offset(cx + w * 0.16, shoulderY);
+      final hand = shoulder + Offset(math.sin(0.5 + a) * h * 0.32, -math.cos(0.5 + a) * h * 0.32);
+      canvas.drawLine(shoulder, hand, armPaint);
+      canvas.drawCircle(hand, w * 0.05, skin);
+    }
+    if (p == Pose.unknown) canvas.restore();
   }
 
   @override
-  bool shouldRepaint(AvatarPainter o) => o.silhouette != silhouette || o.role != role || o.ring != ring;
+  bool shouldRepaint(DeskFigurePainter o) =>
+      o.silhouette != silhouette || o.role != role || o.pose != pose || o.highlight != highlight || o.reduce != reduce || o.loop != loop;
+}
+
+/// Rotadaki karakter: yürür ve olayın rengiyle bir kart taşır (devir = kartı teslim etmek).
+class WalkerPainter extends CustomPainter {
+  WalkerPainter({this.silhouette, required this.role, required this.phase, required this.facingLeft, required this.carry});
+  final String? silhouette;
+  final String role;
+  final double phase; // adım sayısı
+  final bool facingLeft;
+  final Color carry;
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    final w = s.width, h = s.height, cx = w / 2;
+    final swing = math.sin(phase * math.pi);
+    canvas.drawOval(Rect.fromCenter(center: Offset(cx, h * 0.95), width: w * 0.6, height: h * 0.07), Paint()..color = RC.shadow);
+    final leg = Paint()..color = RC.hair..strokeWidth = w * 0.11..strokeCap = StrokeCap.round;
+    final hip = h * 0.70;
+    canvas.drawLine(Offset(cx - w * 0.08, hip), Offset(cx - w * 0.08 + swing * w * 0.12, h * 0.92), leg);
+    canvas.drawLine(Offset(cx + w * 0.08, hip), Offset(cx + w * 0.08 - swing * w * 0.12, h * 0.92), leg);
+    final color = roleColor(role);
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTRB(cx - w * 0.2, h * 0.40, cx + w * 0.2, h * 0.74), Radius.circular(w * 0.14)), Paint()..color = color);
+    final arm = Paint()..color = color..strokeWidth = w * 0.09..strokeCap = StrokeCap.round;
+    final dir = facingLeft ? -1.0 : 1.0;
+    canvas.drawLine(Offset(cx - dir * w * 0.18, h * 0.46), Offset(cx - dir * w * 0.22 - swing * w * 0.08, h * 0.64), arm);
+    // Kart taşıyan kol öne uzanır; kart yön gösterir.
+    final hand = Offset(cx + dir * w * 0.3, h * 0.56);
+    canvas.drawLine(Offset(cx + dir * w * 0.18, h * 0.46), hand, arm);
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: hand.translate(dir * w * 0.06, -h * 0.04), width: w * 0.26, height: h * 0.16), Radius.circular(w * 0.03)),
+        Paint()..color = carry);
+    _paintHead(canvas, Offset(cx, h * 0.25 + swing.abs() * h * -0.01), w * 0.24, silhouette, eyesOpen: true);
+  }
+
+  @override
+  bool shouldRepaint(WalkerPainter o) => o.phase != phase || o.facingLeft != facingLeft || o.carry != carry || o.silhouette != silhouette;
 }
 
 class _StudioPainter extends CustomPainter {
-  _StudioPainter({required this.decisionOpen, required this.demoLit});
+  _StudioPainter({required this.decisionOpen, required this.demoLit, required this.occupied, required this.pin});
   final bool decisionOpen, demoLit;
+  final Set<String> occupied;
+  final double pin;
 
   @override
   void paint(Canvas canvas, Size s) {
-    Offset p(double x, double y) => Offset(x * s.width, y * s.height);
-    // Zemin ve gece penceresi.
-    canvas.drawRect(Offset.zero & s, Paint()..color = const Color(0xFF1A1C36));
-    final win = Rect.fromLTRB(0, 0, s.width, s.height * 0.28);
-    canvas.drawRect(win, Paint()..shader = ui.Gradient.linear(win.topCenter, win.bottomCenter, [const Color(0xFF332862), RC.window]));
-    // Şehir silüeti: sabit, sakin; dekor metni itmez.
-    final city = Path()..moveTo(0, win.bottom);
-    final rnd = math.Random(7);
-    var x = 0.0;
-    while (x < s.width) {
-      final w = s.width * (0.04 + rnd.nextDouble() * 0.06);
-      final h = win.height * (0.25 + rnd.nextDouble() * 0.5);
-      city
-        ..lineTo(x, win.bottom - h)
-        ..lineTo(x + w, win.bottom - h);
-      x += w;
+    Offset px(Offset f) => Offset(f.dx * s.width, f.dy * s.height);
+    final back = px(isoPoint(0, 0)), left = px(isoPoint(0, 1)), right = px(isoPoint(1, 0));
+    final up = Offset(0, -_wallH * s.height);
+    canvas.drawRect(Offset.zero & s, Paint()..color = RC.ink);
+
+    // Zemin: duvarların altında kalan her yer; ızgara iki izometrik eksende, soluk.
+    canvas.drawPath(Path()..addPolygon([back, right, Offset(right.dx, s.height * 1.2), Offset(left.dx, s.height * 1.2), left], true),
+        Paint()..color = RC.floor);
+    final grid = Paint()..color = RC.floorLine..strokeWidth = 1;
+    for (var i = 1; i < 10; i++) {
+      final a = Offset.lerp(back, left, i / 6)!, b = Offset.lerp(back, right, i / 6)!;
+      canvas.drawLine(a, a + (right - back) * 2, grid);
+      canvas.drawLine(b, b + (left - back) * 2, grid);
     }
-    city
-      ..lineTo(s.width, win.bottom)
-      ..close();
-    canvas.drawPath(city, Paint()..color = const Color(0xFF1F1A40));
-    canvas.drawRect(Rect.fromLTWH(0, win.bottom, s.width, 3), Paint()..color = RC.inkLine);
-    // Ay: tek ışık kaynağı, yumuşak.
-    canvas.drawCircle(p(0.9, 0.08), s.height * 0.035, Paint()..color = const Color(0x55F2F1F8));
 
-    // Koridor: açık, okunur bant.
-    canvas.drawRect(Rect.fromLTRB(0, (corridorY - 0.035) * s.height, s.width, (corridorY + 0.035) * s.height),
-        Paint()..color = const Color(0xFF22254A));
+    // Duvarlar: sol aydınlık, sağ gölgede; süpürgelik ince çizgi.
+    canvas.drawPath(Path()..addPolygon([left, back, back + up, left + up], true), Paint()..color = RC.wallLit);
+    canvas.drawPath(Path()..addPolygon([back, right, right + up, back + up], true), Paint()..color = RC.wallShade);
+    final base = Paint()..color = RC.inkLine..strokeWidth = 2;
+    canvas.drawLine(left, back, base);
+    canvas.drawLine(back, right, base);
 
-    // Sunum odası.
-    final room = Rect.fromLTRB(presentationRoom.left * s.width, presentationRoom.top * s.height,
-        presentationRoom.right * s.width, presentationRoom.bottom * s.height);
-    canvas.drawRRect(RRect.fromRectAndRadius(room, const Radius.circular(8)),
-        Paint()..color = demoLit ? RC.mint.withValues(alpha: 0.20) : const Color(0xFF20234A));
-    canvas.drawRRect(RRect.fromRectAndRadius(room, const Radius.circular(8)),
-        Paint()..color = demoLit ? RC.mint : RC.inkLine..style = PaintingStyle.stroke..strokeWidth = 1.5);
-    final screen = Rect.fromCenter(center: room.center.translate(0, -room.height * 0.12), width: room.width * 0.6, height: room.height * 0.34);
-    canvas.drawRRect(RRect.fromRectAndRadius(screen, const Radius.circular(3)), Paint()..color = demoLit ? RC.mint.withValues(alpha: 0.7) : RC.inkLine);
+    Offset onWall(Offset from, Offset to, double a, double hf) => Offset.lerp(from, to, a)! + up * hf;
+    Path quad(Offset from, Offset to, double a0, double a1, double h0, double h1) => Path()
+      ..addPolygon([onWall(from, to, a0, h0), onWall(from, to, a1, h0), onWall(from, to, a1, h1), onWall(from, to, a0, h1)], true);
 
-    // Masalar: aynı açı, gölge yumuşak. İş sahibi masası açık kararda kehribar.
-    for (final e in deskPositions.entries) {
-      final c = p(e.value.dx, e.value.dy + 0.085);
-      final desk = Rect.fromCenter(center: c, width: s.width * 0.2, height: s.height * 0.06);
-      final amber = e.key == 'owner' && decisionOpen;
-      canvas.drawRRect(RRect.fromRectAndRadius(desk.shift(const Offset(0, 3)), const Radius.circular(5)), Paint()..color = const Color(0x55000000));
-      canvas.drawRRect(RRect.fromRectAndRadius(desk, const Radius.circular(5)),
-          Paint()..color = amber ? RC.amber.withValues(alpha: 0.85) : const Color(0xFF2E3260));
-      if (amber) {
-        canvas.drawCircle(c, s.width * 0.14, Paint()..color = RC.amber.withValues(alpha: 0.10));
+    // Sol duvar: iki gece penceresi (sahnede tek gradyan burada).
+    for (final a in [0.18, 0.52]) {
+      final win = quad(back, left, a, a + 0.24, 0.28, 0.86);
+      final r = win.getBounds();
+      canvas.drawPath(win, Paint()..shader = ui.Gradient.linear(r.topCenter, r.bottomCenter, [const Color(0xFF332862), RC.window]));
+      canvas.drawPath(win, Paint()..color = RC.inkLine..style = PaintingStyle.stroke..strokeWidth = 2);
+    }
+    // Sağ duvar: sprint panosu, üç sütun yapışkan kart (yazısız süs; durum yazısı widget'ta).
+    final board = quad(back, right, 0.16, 0.62, 0.22, 0.86);
+    canvas.drawPath(board, Paint()..color = RC.board);
+    canvas.drawPath(board, Paint()..color = RC.inkLine..style = PaintingStyle.stroke..strokeWidth = 2);
+    const notes = [
+      [RC.lavender, RC.lavender, RC.lavender],
+      [RC.mint, RC.mint],
+      [RC.amber],
+    ];
+    for (var col = 0; col < 3; col++) {
+      for (var row = 0; row < notes[col].length; row++) {
+        final a = 0.19 + col * 0.14;
+        final hf = 0.74 - row * 0.17;
+        canvas.drawPath(quad(back, right, a, a + 0.09, hf - 0.11, hf), Paint()..color = notes[col][row].withValues(alpha: 0.85));
       }
+    }
+
+    // Sunum köşesi: halı + ayaklı ekran; demo hazırsa ekran nane.
+    final room = px(presentationRoom.center);
+    final rw = presentationRoom.width * s.width * 0.55;
+    canvas.drawPath(Path()..addPolygon([room.translate(-rw, 0), room.translate(0, -rw * 0.5), room.translate(rw, 0), room.translate(0, rw * 0.5)], true),
+        Paint()..color = demoLit ? RC.mint.withValues(alpha: 0.22) : RC.inkRaised);
+    final screen = Rect.fromCenter(center: room.translate(0, -rw * 0.55), width: rw * 1.1, height: rw * 0.62);
+    canvas.drawLine(screen.bottomCenter, room.translate(0, -rw * 0.1), Paint()..color = RC.inkLine..strokeWidth = 3);
+    canvas.drawRRect(RRect.fromRectAndRadius(screen, const Radius.circular(3)), Paint()..color = demoLit ? RC.mint.withValues(alpha: 0.8) : RC.inkLine);
+
+    // Bitkiler: iki köşe, sakin yeşil.
+    for (final f in [const Offset(0.05, 0.62), const Offset(0.95, 0.62)]) {
+      final c = px(f);
+      final r = pin * 0.16;
+      canvas.drawCircle(c.translate(-r * 0.7, -r * 1.6), r, Paint()..color = RC.leaf);
+      canvas.drawCircle(c.translate(r * 0.7, -r * 1.7), r, Paint()..color = RC.leaf);
+      canvas.drawCircle(c.translate(0, -r * 2.4), r, Paint()..color = RC.leaf);
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: c.translate(0, -r * 0.5), width: r * 1.6, height: r * 1.4), Radius.circular(r * 0.3)),
+          Paint()..color = RC.pot);
+    }
+
+    // Masalar: dolu olanlar aktörle birlikte çizilir; burada zemin gölgesi, iş sahibi ışığı ve boş masalar.
+    final box = figureBox(pin);
+    for (final e in deskPositions.entries) {
+      final c = px(e.value);
+      canvas.drawOval(Rect.fromCenter(center: c.translate(0, box.height * 0.16), width: box.width * 0.95, height: box.height * 0.3), Paint()..color = RC.shadow);
+      if (e.key == 'owner' && decisionOpen) {
+        canvas.drawOval(Rect.fromCenter(center: c.translate(0, box.height * 0.1), width: box.width * 1.5, height: box.height * 0.7),
+            Paint()..color = RC.amber.withValues(alpha: 0.24));
+      }
+      if (!occupied.contains(e.key)) paintDesk(canvas, c, box.width * _deskHalfW, box.height * _deskDepth);
     }
   }
 
   @override
-  bool shouldRepaint(_StudioPainter o) => o.decisionOpen != decisionOpen || o.demoLit != demoLit;
+  bool shouldRepaint(_StudioPainter o) =>
+      o.decisionOpen != decisionOpen || o.demoLit != demoLit || o.pin != pin || !setEquals(o.occupied, occupied);
 }
 
 class _RoutePainter extends CustomPainter {
@@ -361,11 +586,7 @@ class _RoutePainter extends CustomPainter {
     final from = deskPositions[deskOf(snap, move.event.from)];
     final to = targetOf(snap, move.event);
     if (from == null || to == null) return;
-    final color = switch (move.event.type) {
-      'owner.decision_requested' => RC.amber,
-      'work.consult_requested' => RC.lavender,
-      _ => RC.mint,
-    };
+    final color = _eventColor(move.event.type);
     final path = routeBetween(from, to, s);
     final metric = path.computeMetrics().first;
     // Kalan yol soluk, katedilen yol dolu: yön okunur.
