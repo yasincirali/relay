@@ -26,6 +26,7 @@ Future<void> pumpApp(WidgetTester t, {double width = 390, double text = 1, bool 
 }
 
 void main() {
+  boardTests();
   for (final w in [320.0, 390.0, 430.0]) {
     testWidgets('Ofis $w px: karar, yeni olay ve tek ana eylem görünür, taşma yok', (t) async {
       await pumpApp(t, width: w);
@@ -87,5 +88,26 @@ void main() {
     await expectLater(t, meetsGuideline(iOSTapTargetGuideline));
     await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
     handle.dispose();
+  });
+}
+
+void boardTests() {
+  testWidgets('Pano: projeler arası sayılar, ajanın işi ve aşaması, ofise dönüş', (t) async {
+    await pumpApp(t, tab: 4);
+    for (var i = 0; i < 20 && find.text('Sprint panosu').evaluate().isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    for (var i = 0; i < 20 && find.text('Ajanlar').evaluate().isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.text('Sprint panosu'), findsOneWidget);
+    expect(find.textContaining('karar bekliyor'), findsWidgets);
+    expect(find.textContaining('Ada · Lider'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.tap(find.text('Ofise git'));
+    await t.pump(const Duration(milliseconds: 50));
+    expect(find.text('Takım ofisi'), findsOneWidget);
   });
 }

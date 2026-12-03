@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'data/connection.dart';
+import 'screens/board_screen.dart';
 import 'screens/connect_screen.dart';
 import 'screens/office_screen.dart';
 import 'screens/other_screens.dart';
@@ -32,7 +34,7 @@ class RelayAppForTest extends StatelessWidget {
 }
 
 /// Alt menü: Ofis · Akış · İşler · Yayınlar (§03 Gezinme). Sabit; sekme durumu korunur.
-class RelayShell extends StatefulWidget {
+class RelayShell extends ConsumerStatefulWidget {
   const RelayShell({
     super.key,
     this.initialTab = 0,
@@ -43,10 +45,10 @@ class RelayShell extends StatefulWidget {
   /// Bildirimden gelindi: kararlar filtresiyle Akış açılır (kartın kendisi orada).
   final bool openDecisions;
   @override
-  State<RelayShell> createState() => _RelayShellState();
+  ConsumerState<RelayShell> createState() => _RelayShellState();
 }
 
-class _RelayShellState extends State<RelayShell> {
+class _RelayShellState extends ConsumerState<RelayShell> {
   late int _tab = widget.openDecisions ? 1 : widget.initialTab;
   late FeedFilter _filter = widget.openDecisions
       ? FeedFilter.mine
@@ -79,6 +81,17 @@ class _RelayShellState extends State<RelayShell> {
                   ),
                   const WorksScreen(),
                   const ReleasesScreen(),
+                  BoardScreen(
+                    onOpenProject: (id) async {
+                      final c = ref.read(connectionProvider);
+                      if (c != null && !c.demo && c.projectId != id) {
+                        await ref
+                            .read(connectionProvider.notifier)
+                            .selectProject(id);
+                      }
+                      setState(() => _tab = 0);
+                    },
+                  ),
                 ].indexed)
                   TickerMode(enabled: i == _tab, child: screen),
               ],
@@ -109,6 +122,11 @@ class _RelayShellState extends State<RelayShell> {
             icon: Icon(Icons.rocket_launch_outlined),
             selectedIcon: Icon(Icons.rocket_launch_rounded),
             label: 'Yayınlar',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard_rounded),
+            label: 'Pano',
           ),
         ],
       ),
