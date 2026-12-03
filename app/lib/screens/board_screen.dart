@@ -73,10 +73,25 @@ class BoardScreen extends ConsumerWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(RS.lg, RS.lg, RS.lg, RS.xl),
         children: [
-          Text(
-            'Sprint panosu',
-            style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w600),
-          ),
+          Row(children: [
+            Expanded(
+              child: Text(
+                'Sprint panosu',
+                style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+            // Pano artık açılış ekranı: örnek veri burada da açıkça etiketlenir, gerçek sanılmasın.
+            if (ref.watch(connectionProvider)?.demo ?? true)
+              Semantics(
+                label: 'Örnek veri gösteriliyor',
+                excludeSemantics: true,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: RS.sm, vertical: 2),
+                  decoration: BoxDecoration(border: Border.all(color: RC.lavender), borderRadius: BorderRadius.circular(6)),
+                  child: Text('Örnek veri', style: t.labelSmall?.copyWith(color: RC.lavender)),
+                ),
+              ),
+          ]),
           const SizedBox(height: RS.xs),
           Text(
             'Tüm uygulamalarda ajanlar, işler ve test edilebilir build\'ler.',
