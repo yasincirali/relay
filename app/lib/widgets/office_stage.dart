@@ -155,7 +155,9 @@ class OfficeStage extends StatelessWidget {
       width: w,
       height: h,
       child: ExcludeSemantics(
-        child: CustomPaint(
+        child: artFor(actor) != null
+            ? _WalkerArt(asset: artFor(actor)!, phase: move!.progress * metric.length / (pin * 0.9), facingLeft: tan.vector.dx < 0, carry: _eventColor(move!.event.type))
+            : CustomPaint(
           painter: WalkerPainter(
             silhouette: actor?.silhouette,
             role: actor?.role ?? 'agent',
@@ -247,6 +249,7 @@ class _ActorPinState extends State<_ActorPin> with SingleTickerProviderStateMixi
     final rm = RM.of(context);
     final box = figureBox(widget.size);
     final label = widget.askingOwner ? 'senden karar bekliyor' : look.label;
+    final art = artFor(widget.actor);
     return Semantics(
       button: true,
       label: '${widget.actor.name}, ${roleTr(widget.actor.role)}, $label',
@@ -261,17 +264,24 @@ class _ActorPinState extends State<_ActorPin> with SingleTickerProviderStateMixi
                 child: SizedBox(
                   width: box.width,
                   height: box.height,
-                  child: CustomPaint(
-                    painter: DeskFigurePainter(
-                      silhouette: widget.actor.silhouette,
-                      role: widget.actor.role,
-                      // Yürürken masa boş kalır: kişi rotada, sandalye bekliyor.
-                      pose: widget.walking ? null : _pose,
-                      highlight: widget.highlight,
-                      loop: _loop,
-                      reduce: rm.reduce,
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    if (art != null && !widget.walking)
+                      Positioned.fill(child: _DeskArt(asset: art, pose: _pose, loop: _loop, reduce: rm.reduce)),
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: DeskFigurePainter(
+                          silhouette: widget.actor.silhouette,
+                          role: widget.actor.role,
+                          // Yürürken masa boş kalır: kişi rotada, sandalye bekliyor.
+                          pose: widget.walking ? null : _pose,
+                          highlight: widget.highlight,
+                          loop: _loop,
+                          reduce: rm.reduce,
+                          drawFigure: art == null,
+                        ),
+                      ),
                     ),
-                  ),
+                  ]),
                 ),
               ),
               Positioned(
@@ -372,8 +382,11 @@ void _paintHead(Canvas canvas, Offset head, double hr, String? silhouette, {requ
 /// Masadaki karakter: iri baş, kısa gövde, dizüstü önünde. Pozlar sunucu durumundan (Pose).
 /// Saat [loop] ise repaint dinleyicisi: widget yeniden kurulmaz, yalnız bu katman boyanır.
 class DeskFigurePainter extends CustomPainter {
-  DeskFigurePainter({this.silhouette, required this.role, required this.pose, this.highlight = false, required this.loop, this.reduce = false})
+  DeskFigurePainter(
+      {this.silhouette, required this.role, required this.pose, this.highlight = false, required this.loop, this.reduce = false, this.drawFigure = true})
       : super(repaint: loop);
+  /// false: karakter çizimi (ChatGPT stil sayfası) masanın arkasında ayrı katman; burada yalnız masa ve dizüstü.
+  final bool drawFigure;
   final String? silhouette;
   final String role;
   final Pose? pose; // null = masa boş (ajan rotada)
@@ -393,6 +406,15 @@ class DeskFigurePainter extends CustomPainter {
     final p = pose;
     if (p == null) {
       paintDesk(canvas, deskC, hw, h * _deskDepth);
+      return;
+    }
+    if (!drawFigure) {
+      paintDesk(canvas, deskC, hw, h * _deskDepth);
+      if (p == Pose.typing) {
+        canvas.drawOval(Rect.fromCenter(center: Offset(cx, h * 0.69), width: w * 0.44, height: h * 0.1), Paint()..color = RC.mint.withValues(alpha: 0.25));
+      }
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(cx, h * 0.585), width: w * 0.32, height: h * 0.16), Radius.circular(w * 0.02)),
+          Paint()..color = p == Pose.stopped ? RC.inkLine : RC.laptop);
       return;
     }
     if (p == Pose.unknown) canvas.saveLayer(Offset.zero & s, Paint()..color = const Color(0x80FFFFFF));
@@ -442,7 +464,113 @@ class DeskFigurePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(DeskFigurePainter o) =>
-      o.silhouette != silhouette || o.role != role || o.pose != pose || o.highlight != highlight || o.reduce != reduce || o.loop != loop;
+      o.silhouette != silhouette || o.role != role || o.pose != pose || o.highlight != highlight || o.reduce != reduce || o.loop != loop || o.drawFigure != drawFigure;
+}
+
+/// Stil sayfası çizimi (yasin 2026-12-03, ChatGPT): aktör → `assets/ofis/<ad>.png`. Siluet anahtarı
+/// koddaki figürle aynı; çizimi olmayan aktör kod figürüne düşer. Kare dizileri gelince masada poz kareleri.
+String? artFor(Actor? a) {
+  if (a == null) return null;
+  if (a.role == 'owner') return 'assets/ofis/sen.png';
+  return switch (a.silhouette) {
+    'bun' => 'assets/ofis/ada.png',
+    'curly' => 'assets/ofis/efe.png',
+    'glasses' => 'assets/ofis/deniz.png',
+    'beanie' => 'assets/ofis/mert.png',
+    _ => null,
+  };
+}
+
+/// Çizimin etrafına ince açık kenar: koyu saç ve pantolon lacivert zeminde kaybolmasın.
+Widget rimmed(String asset, {BoxFit fit = BoxFit.contain, Alignment alignment = Alignment.topCenter}) => Stack(fit: StackFit.passthrough, children: [
+      ImageFiltered(
+        imageFilter: ui.ImageFilter.blur(sigmaX: 1.6, sigmaY: 1.6),
+        child: Image.asset(asset, fit: fit, alignment: alignment, color: RC.text.withValues(alpha: 0.55), colorBlendMode: BlendMode.srcIn),
+      ),
+      Image.asset(asset, fit: fit, alignment: alignment),
+    ]);
+
+/// Masanın arkasındaki çizim: üst gövde masanın üstünde görünür, alt kısmı masa örter.
+/// Poz kareleri gelene dek hareket yalnız nefes/yazma salınımı; durum rozeti ve dizüstü ışığı anlamı taşır.
+class _DeskArt extends StatelessWidget {
+  const _DeskArt({required this.asset, required this.pose, required this.loop, required this.reduce});
+  final String asset;
+  final Pose pose;
+  final Animation<double> loop;
+  final bool reduce;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+        final h = c.maxHeight;
+        Widget img = rimmed(asset);
+        if (pose == Pose.stopped || pose == Pose.unknown) {
+          img = Opacity(opacity: pose == Pose.unknown ? 0.5 : 0.8, child: img);
+        }
+        return ClipRect(
+          clipper: _AboveDesk(),
+          child: AnimatedBuilder(
+            animation: loop,
+            child: img,
+            builder: (context, child) {
+              final t = loop.value;
+              final dy = reduce ? 0.0 : switch (pose) {
+                Pose.typing => math.sin(t * math.pi * 8).abs() * h * 0.012,
+                Pose.raisingHand => -math.sin(t * math.pi * 2).abs() * h * 0.03,
+                _ => 0.0,
+              };
+              final slump = pose == Pose.stopped ? h * 0.04 : 0.0;
+              return Transform.translate(
+                offset: Offset(0, h * 0.02 + dy + slump),
+                child: Align(alignment: Alignment.topCenter, child: SizedBox(height: h * 1.25, child: child)),
+              );
+            },
+          ),
+        );
+      });
+}
+
+/// Çizim masanın ön köşesinin altına taşmaz (bacaklar masa içinden görünmesin).
+class _AboveDesk extends CustomClipper<Rect> {
+  @override
+  Rect getClip(Size s) => Rect.fromLTRB(-s.width, -s.height, s.width * 2, s.height * (_deskTopY + 0.05));
+  @override
+  bool shouldReclip(_AboveDesk old) => false;
+}
+
+/// Rotadaki çizim: adım evresinde hafif zıplama, olay renginde kart elde.
+class _WalkerArt extends StatelessWidget {
+  const _WalkerArt({required this.asset, required this.phase, required this.facingLeft, required this.carry});
+  final String asset;
+  final double phase;
+  final bool facingLeft;
+  final Color carry;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+        final w = c.maxWidth, h = c.maxHeight;
+        final hop = math.sin(phase * math.pi).abs() * h * 0.04;
+        return Stack(clipBehavior: Clip.none, children: [
+          Positioned(
+            left: w * 0.2, right: w * 0.2, bottom: 0,
+            child: Container(height: h * 0.06, decoration: const BoxDecoration(color: RC.shadow, borderRadius: BorderRadius.all(Radius.elliptical(40, 8)))),
+          ),
+          Positioned.fill(
+            bottom: h * 0.03 + hop,
+            top: -hop,
+            child: Transform.flip(flipX: facingLeft, child: rimmed(asset, alignment: Alignment.bottomCenter)),
+          ),
+          Positioned(
+            left: facingLeft ? 0 : null,
+            right: facingLeft ? null : 0,
+            top: h * 0.45 - hop,
+            child: Container(
+              width: w * 0.32,
+              height: h * 0.16,
+              decoration: BoxDecoration(color: carry, borderRadius: BorderRadius.circular(3), border: Border.all(color: RC.ink, width: 1.5)),
+            ),
+          ),
+        ]);
+      });
 }
 
 /// Rotadaki karakter: yürür ve olayın rengiyle bir kart taşır (devir = kartı teslim etmek).
