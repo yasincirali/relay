@@ -209,12 +209,53 @@ public static class Bridge
                 // "Apple API doğruladı" işaretini yalnız Relay'in kendi doğrulayıcısı koyar; köprü beyanı bunu taşıyamaz.
                 e.Metadata?.Remove("verified_by");
                 var res = await EventAppender.AppendAsync(conn, tx, scope, e with { Source = auth.Kind }, ct);
+                if (auth.Kind == "claude_bridge") await SeatAsync(conn, tx, scope, e, ct);
                 results.Add(new JsonObject { ["source_event_id"] = e.SourceEventId, ["seq"] = res.Seq, ["duplicate"] = res.Duplicate });
             }
         }
         catch (IngestRejected ex) { return Results.UnprocessableEntity(new { error = ex.Message }); }
         await tx.CommitAsync(ct);
         return Results.Ok(new JsonObject { ["accepted"] = results });
+    }
+
+    static readonly string[] AgentLooks = { "bun", "curly", "glasses", "beanie" };
+
+    /// <summary>Ofis yalnız masası (desk) dolu aktörleri çizer. Masayı rol değil aktif thread belirler (yasin 2026-12-04):
+    /// köprüden gelen her thread (claude-&lt;oturum6&gt;) başlayınca "aktif" olur, bitince masası boşalır; yeri istemci
+    /// aktif sayısına göre dağıtır (5'i aşınca sahne uzaklaşır). Alt ajanlar ana thread'in masasındadır.</summary>
+    static async Task SeatAsync(NpgsqlConnection conn, NpgsqlTransaction tx, IngestScope scope, EventInput e, CancellationToken ct)
+    {
+        var key = e.FromActorId;
+        if (string.IsNullOrEmpty(key) || key.Contains('/') || e.Type is not ("session.started" or "session.ended")) return;
+        if (e.Type == "session.ended")
+        {
+            await using var free = new NpgsqlCommand("update actors set desk = null where project_id = @p and actor_key = @k and role = 'agent'", conn, tx);
+            free.Parameters.AddWithValue("p", scope.ProjectId);
+            free.Parameters.AddWithValue("k", key);
+            await free.ExecuteNonQueryAsync(ct);
+            return;
+        }
+        // Görünüş: aktiflerde kullanılmayan ilk karakter; hepsi kullanılıyorsa anahtardan sabit seçim.
+        var looks = new HashSet<string>();
+        await using (var q = new NpgsqlCommand("select silhouette from actors where project_id = @p and desk is not null and silhouette is not null and actor_key <> @k", conn, tx))
+        {
+            q.Parameters.AddWithValue("p", scope.ProjectId);
+            q.Parameters.AddWithValue("k", key);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) looks.Add(r.GetString(0));
+        }
+        var look = AgentLooks.FirstOrDefault(l => !looks.Contains(l)) ?? AgentLooks[key.Sum(c => c) % AgentLooks.Length];
+        await using var up = new NpgsqlCommand("""
+            insert into actors(workspace_id, project_id, actor_key, display_name, role, desk, silhouette)
+            values (@w, @p, @k, @n, 'agent', 'aktif', @s)
+            on conflict (project_id, actor_key) do update set desk = coalesce(actors.desk, 'aktif')
+            """, conn, tx);
+        up.Parameters.AddWithValue("w", scope.WorkspaceId);
+        up.Parameters.AddWithValue("p", scope.ProjectId);
+        up.Parameters.AddWithValue("k", key);
+        up.Parameters.AddWithValue("n", "Claude " + key.Replace("claude-", ""));
+        up.Parameters.AddWithValue("s", look);
+        await up.ExecuteNonQueryAsync(ct);
     }
 
     public static List<EventInput> Parse(byte[] body)

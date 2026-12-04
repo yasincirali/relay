@@ -42,17 +42,54 @@ Path routeBetween(Offset a, Offset b, Size s) {
   return p;
 }
 
-String? deskOf(Snapshot s, String? actorKey) {
+/// Oturma düzeni: masayı rol değil aktif thread belirler (yasin 2026-12-04). Masası (desk) dolu her aktör aktiftir;
+/// sahip kendi masasında kalır, diğerleri sırayla boş masalara oturur. Odadaki masalar yetmezse sahne uzaklaşır:
+/// herkes zemine ızgarayla dizilir ve karakterler [scale] kadar küçülür.
+class Seating {
+  const Seating(this.at, this.scale);
+  final Map<String, Offset> at;
+  final double scale;
+  bool get zoomed => scale < 1;
+}
+
+/// Izgaranın oturduğu zemin (oda görselinde pencere ve pano altı).
+const _floor = Rect.fromLTRB(0.10, 0.56, 0.90, 0.95);
+/// Odadaki masalar arası en dar aralık (lead–release, dev–review): ızgara hücresi bundan darsa karakter küçülür.
+const _deskGap = Size(0.23, 0.28);
+
+Seating seatingOf(Snapshot s) {
+  bool isOwner(Actor a) => a.role == 'owner' || a.desk == 'owner';
+  final active = s.actors.where((a) => a.desk != null).toList();
+  final owner = active.where(isOwner).firstOrNull;
+  final others = active.where((a) => !isOwner(a)).toList();
+  final slots = [for (final k in const ['lead', 'dev', 'review', 'release', 'owner']) if (k != 'owner' || owner == null) deskPositions[k]!];
+  if (others.length <= slots.length) {
+    return Seating({
+      if (owner != null) owner.key: deskPositions['owner']!,
+      for (var i = 0; i < others.length; i++) others[i].key: slots[i],
+    }, 1);
+  }
+  final all = [?owner, ...others];
+  final cols = math.max(3, (math.sqrt(all.length * 1.6)).ceil());
+  final rows = (all.length / cols).ceil();
+  final w = _floor.width / cols, h = _floor.height / rows;
+  return Seating({
+    for (var i = 0; i < all.length; i++)
+      all[i].key: Offset(_floor.left + w * (i % cols + 0.5), _floor.top + h * (i ~/ cols + 1)),
+  }, math.min(1, math.min(w / _deskGap.width, h / _deskGap.height)));
+}
+
+Offset? seatOf(Snapshot s, String? actorKey) {
   if (actorKey == null) return null;
-  if (actorKey == 'owner') return 'owner';
-  return s.actor(actorKey)?.desk;
+  final at = seatingOf(s).at;
+  if (actorKey == 'owner') return at[s.actors.where((a) => a.role == 'owner' || a.desk == 'owner').firstOrNull?.key] ?? deskPositions['owner'];
+  return at[actorKey];
 }
 
 Offset? targetOf(Snapshot s, RelayEvent e) {
   // Demo sunum odasına gider; karar iş sahibi masasına (§04 Karar, Demo).
   if (e.type == 'demo.ready') return presentationRoom.center;
-  final d = deskOf(s, e.to);
-  return d == null ? null : deskPositions[d];
+  return seatOf(s, e.to);
 }
 
 /// Oda görseli 2000×1600: sahne aynı oranda, görsel kırpılmadan oturur.
@@ -83,17 +120,17 @@ class OfficeStage extends StatelessWidget {
   Widget build(BuildContext context) {
     final decisionOpen = snapshot.openDecision != null;
     final demoLit = move?.event.type == 'demo.ready' ? move!.arrived : snapshot.readyDemo != null;
-    // Aynı anda en fazla altı görünür rol; kalanı +N listesinde (§02 A).
-    final visible = snapshot.actors.where((a) => a.desk != null && deskPositions.containsKey(a.desk)).take(6).toList();
-    final hidden = snapshot.actors.length - visible.length;
-    final occupied = {for (final a in visible) a.desk!};
+    final seats = seatingOf(snapshot);
+    final visible = snapshot.actors.where((a) => seats.at.containsKey(a.key)).toList();
+    final used = seats.at.values.toSet();
+    final ownerSeat = seatOf(snapshot, 'owner')!;
 
     return AspectRatio(
       aspectRatio: _stageAspect,
       child: LayoutBuilder(builder: (context, c) {
         final size = Size(c.maxWidth, c.maxHeight);
         // Pin sahneyle ölçeklenir (üst sınır yok): karakter karesi odaya göre aynı boyda kalsın, tablette de.
-        final pin = math.max(36.0, size.width * 0.138);
+        final pin = math.max(36.0, size.width * 0.138) * seats.scale;
         return ClipRRect(
           borderRadius: BorderRadius.circular(RS.radius),
           child: Stack(children: [
@@ -107,20 +144,21 @@ class OfficeStage extends StatelessWidget {
               ),
             ),
             // Karar açıkken iş sahibi masasının altında kehribar ışık; anlamı rozet ve şerit de taşır.
-            if (decisionOpen) _glow(size, deskPositions['owner']!, pin),
-            for (final e in deskPositions.entries)
-              if (!occupied.contains(e.key)) _emptyDesk(size, e.value, pin),
+            if (decisionOpen) _glow(size, ownerSeat, pin),
+            if (!seats.zoomed)
+              for (final d in deskPositions.values)
+                if (!used.contains(d)) _emptyDesk(size, d, pin),
             if (move != null) Positioned.fill(child: ExcludeSemantics(child: CustomPaint(painter: _RoutePainter(snapshot, move!)))),
             // Anahtar şart: rota katmanı araya girince eleman sırası kayıyor, anahtarsız pin başka ajanın
             // kare oynatıcısını devralıyordu (Ada'nın yerinde Efe).
             for (final a in visible)
-              KeyedSubtree(key: ValueKey('pin-${a.key}'), child: _positioned(size, deskPositions[a.desk]!, pin, _ActorPin(
+              KeyedSubtree(key: ValueKey('pin-${a.key}'), child: _positioned(size, seats.at[a.key]!, pin, _ActorPin(
                 actor: a,
                 state: snapshot.agentStates[a.key] ?? AgentState.unknown,
                 size: pin,
-                highlight: move != null && move!.arrived && deskOf(snapshot, move!.event.to) == a.desk,
+                highlight: move != null && move!.arrived && targetOf(snapshot, move!.event) == seats.at[a.key],
                 walking: move != null && !move!.arrived && move!.event.from == a.key,
-                askingOwner: a.desk == 'owner' && decisionOpen,
+                askingOwner: seats.at[a.key] == ownerSeat && decisionOpen,
                 onTap: () => onActorTap(a),
               ))),
             if (move != null && !move!.arrived) _walker(size, pin, RM.of(context).reduce),
@@ -136,12 +174,6 @@ class OfficeStage extends StatelessWidget {
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(color: demoLit ? RC.mint : RC.textMuted)),
               ),
             ),
-            if (hidden > 0)
-              Positioned(
-                right: RS.sm,
-                top: RS.sm,
-                child: Chip(label: Text('+$hidden'), visualDensity: VisualDensity.compact),
-              ),
           ]),
         );
       }),
@@ -182,7 +214,7 @@ class OfficeStage extends StatelessWidget {
   }
 
   Widget _walker(Size s, double pin, bool reduce) {
-    final from = deskPositions[deskOf(snapshot, move!.event.from)];
+    final from = seatOf(snapshot, move!.event.from);
     final to = targetOf(snapshot, move!.event);
     if (from == null || to == null) return const SizedBox.shrink();
     final path = routeBetween(from, to, s);
@@ -720,7 +752,7 @@ class _RoutePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size s) {
-    final from = deskPositions[deskOf(snap, move.event.from)];
+    final from = seatOf(snap, move.event.from);
     final to = targetOf(snap, move.event);
     if (from == null || to == null) return;
     final color = _eventColor(move.event.type);

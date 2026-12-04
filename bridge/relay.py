@@ -153,8 +153,10 @@ def hook():
 
     def announce(r):
         if r and r not in st["repos"]:
-            post([event("session.started", r)], repo=r)
-            st["repos"].append(r)
+            res = post([event("session.started", r)], repo=r)
+            # Onay bekleyen (202 pending) ya da ulaşılamayan istek duyuru sayılmaz; onaydan sonra ilk araç çağrısı yeniden dener (2026-12-04).
+            if res is not None and not res.get("pending"):
+                st["repos"].append(r)
         if r:
             st["last"] = r
 

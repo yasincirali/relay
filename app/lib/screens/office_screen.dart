@@ -51,7 +51,7 @@ class _OfficeScreenState extends ConsumerState<OfficeScreen> with SingleTickerPr
     final e = _queue[_index];
     _announce(s, e);
     setState(() => _arrived = false);
-    final from = deskPositions[deskOf(s, e.from)];
+    final from = seatOf(s, e.from);
     final to = targetOf(s, e);
     final rm = RM.of(context);
     final dist = from == null || to == null ? 0.0 : (from - to).distance;

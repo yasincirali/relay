@@ -9,7 +9,7 @@ ENV PATH=/flutter/bin:$PATH TAR_OPTIONS=--no-same-owner
 RUN flutter config --no-analytics --enable-web && flutter precache --web
 WORKDIR /src/app
 COPY app/ ./
-RUN flutter pub get && flutter build web --release --no-web-resources-cdn
+RUN flutter pub get && flutter build web --release --no-web-resources-cdn --pwa-strategy=none
 
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS api
 WORKDIR /src

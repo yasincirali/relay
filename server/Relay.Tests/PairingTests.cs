@@ -43,6 +43,8 @@ public sealed partial class AcceptanceTests
         Assert.Equal(HttpStatusCode.NoContent, (await h.Client(owner).PostAsync($"/v1/projects/{p.ProjectId}/clients/{c["id"]}/approve", null)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await PostAsClient(client, slug, "pc2-" + slug)).StatusCode);
         Assert.Equal(1, Events());
+        // Ofis yalnız masalı aktörü çizer: başlayan thread boş bir masaya oturur.
+        Assert.Equal(1, h.ScalarAsync("select count(*) from actors where project_id = $1 and actor_key = 'claude-abc' and role = 'agent' and desk is not null", p.ProjectId).Result);
 
         Assert.Equal(HttpStatusCode.NoContent, (await h.Client(owner).PostAsync($"/v1/projects/{p.ProjectId}/clients/{c["id"]}/revoke", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsClient(client, slug, "pc3-" + slug)).StatusCode);
