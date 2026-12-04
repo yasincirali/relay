@@ -8,6 +8,7 @@ import '../data/source.dart';
 import '../labels.dart';
 import '../theme.dart';
 import '../widgets/connect_sheet.dart';
+import '../widgets/desk_light.dart';
 import '../widgets/office_stage.dart';
 
 /// Pano satırı: proje özeti + o projenin sunucu anlık görüntüsü (alınamadıysa null).
@@ -453,19 +454,13 @@ class _AgentRow extends StatelessWidget {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       minTileHeight: RS.minTouch,
-      // Panoda karakter durağan: hareket ofiste, burada tarama hızı önemli.
+      // Panoda masa ekranı durağan: hareket ofiste, burada tarama hızı önemli.
       leading: SizedBox(
         width: 44,
         height: 40,
         child: ExcludeSemantics(
           child: CustomPaint(
-            painter: DeskFigurePainter(
-              silhouette: actor.silhouette,
-              role: actor.role,
-              pose: poseFor(st.state),
-              loop: kAlwaysDismissedAnimation,
-              reduce: true,
-            ),
+            painter: MiniScreenPainter(poseFor(st.state)),
           ),
         ),
       ),

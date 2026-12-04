@@ -102,6 +102,11 @@ public static class GitHubWebhook
         return Results.Ok();
     }
 
+    /// Hat haritası işin adını gösterir (yasin 2026-12-04): "PR #12" tek başına neyin yapıldığını söylemiyor.
+    /// Başlık GitHub'da zaten görünen meta veri; 120 karakterde kesilir.
+    public static string PrLabel(string? number, string? title) =>
+        string.IsNullOrWhiteSpace(title) ? $"PR #{number}" : $"PR #{number} · {(title.Length > 120 ? title[..120] : title).Trim()}";
+
     /// <summary>GitHub yükünü normalize olaylara çevirir. Saf; testte doğrudan çağrılır.
     /// Aynı teslim içindeki alt olaylar tür ekiyle ayrışır (§07 Tekilleştirme).</summary>
     public static IEnumerable<EventInput> Map(string evt, string delivery, JsonObject root)
@@ -124,7 +129,7 @@ public static class GitHubWebhook
                 JsonObject Meta() => new()
                 {
                     ["number"] = number, ["head_sha"] = S(pr["head"]?["sha"]), ["url"] = S(pr["html_url"]),
-                    ["evidence_kind"] = "pr", ["evidence_label"] = $"PR #{number}", ["evidence_url"] = S(pr["html_url"]),
+                    ["evidence_kind"] = "pr", ["evidence_label"] = PrLabel(number, S(pr["title"])), ["evidence_url"] = S(pr["html_url"]),
                 };
                 if (action is "opened" or "reopened")
                     yield return Ev("pr.opened", At(pr["updated_at"]), ev, Meta(), Gh(pr["user"]), correlation: ev);
