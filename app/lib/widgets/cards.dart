@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/connection.dart';
 import '../data/models.dart';
 import '../data/sync.dart';
 import '../labels.dart';
@@ -427,7 +429,8 @@ void showAgentSheet(BuildContext context, Snapshot s, Actor a, List<RelayEvent> 
       final t = Theme.of(c).textTheme;
       return SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(RS.lg, 0, RS.lg, RS.lg),
+          // Not alanı açılınca klavye sayfayı örtmesin.
+          padding: EdgeInsets.fromLTRB(RS.lg, 0, RS.lg, RS.lg + MediaQuery.viewInsetsOf(c).bottom),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             Semantics(header: true, child: Text(a.name, style: t.headlineSmall?.copyWith(color: RC.text))),
             Text(roleTr(a.role), style: t.bodyMedium?.copyWith(color: RC.textMuted)),
@@ -438,6 +441,13 @@ void showAgentSheet(BuildContext context, Snapshot s, Actor a, List<RelayEvent> 
                 st.lastSignalAt == null ? 'Bilinmiyor' : '${hhmm(st.lastSignalAt!)} · ${last == null ? '' : verb(last.type)}'),
             if (last?.evidenceRef != null)
               _row(t, Icons.link_rounded, RC.textMuted, 'Kanıt', s.evidence[last!.evidenceRef]?.label ?? last.evidenceRef!),
+            // Canlı iş: thread'in kendi notu, son aracı ve son commit'i (konuşma metni gelmez).
+            if (a.note != null) _row(t, Icons.chat_bubble_outline_rounded, RC.mint, 'Şu an', a.note!),
+            if (a.activity['tool'] != null)
+              _row(t, Icons.build_outlined, RC.textMuted, 'Son adım',
+                  [a.activity['tool'], a.activity['target'], if (a.activityAt != null) hhmm(a.activityAt!)].whereType<String>().join(' · ')),
+            if (a.activity['commit'] != null) _row(t, Icons.commit_rounded, RC.textMuted, 'Son commit', a.activity['commit'] as String),
+            if (a.role == 'agent' && s.role == 'owner') NoteComposer(project: s.projectId, actor: a),
           ]),
         ),
       );
@@ -458,3 +468,77 @@ Widget _row(TextTheme t, IconData i, Color c, String k, String v) => Padding(
         ),
       ]),
     );
+
+
+/// Thread'e araya girme (yasin 2026-12-04): not kuyruğa girer, thread sıradaki adımında okur.
+/// Thread'i yarıda kesmez; "iletildi" uygulandı demek değildir.
+class NoteComposer extends ConsumerStatefulWidget {
+  const NoteComposer({super.key, required this.project, required this.actor});
+  final String project;
+  final Actor actor;
+  @override
+  ConsumerState<NoteComposer> createState() => _NoteComposerState();
+}
+
+class _NoteComposerState extends ConsumerState<NoteComposer> {
+  final _text = TextEditingController();
+  bool _busy = false;
+  String? _status;
+  bool _error = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final body = _text.text.trim();
+    if (body.isEmpty) return;
+    setState(() { _busy = true; _status = null; });
+    try {
+      await ref.read(apiProvider)!.sendNote(widget.project, widget.actor.key, body);
+      _text.clear();
+      HapticFeedback.lightImpact();
+      if (mounted) setState(() { _status = 'Gönderildi. Thread sıradaki adımında okuyacak.'; _error = false; });
+    } catch (_) {
+      if (mounted) setState(() { _status = 'Gönderilemedi. Bağlantını kontrol edip yeniden dene.'; _error = true; });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Divider(),
+      Text('Thread\'e not yaz', style: t.titleSmall?.copyWith(color: RC.text)),
+      Text('Yön değiştir ya da yeni bilgi ver. Thread yarıda kesilmez, sıradaki adımından önce okur.',
+          style: t.bodySmall?.copyWith(color: RC.textMuted)),
+      if (widget.actor.pendingNotes > 0)
+        Text('${widget.actor.pendingNotes} not iletilmeyi bekliyor', style: t.bodySmall?.copyWith(color: RC.amber)),
+      const SizedBox(height: RS.sm),
+      TextField(
+        controller: _text,
+        minLines: 2,
+        maxLines: 5,
+        maxLength: 1000,
+        textInputAction: TextInputAction.newline,
+        decoration: const InputDecoration(hintText: 'Örn. önce iPad yerleşimini bitir'),
+      ),
+      if (_status != null)
+        Semantics(liveRegion: true, child: Text(_status!, style: t.bodySmall?.copyWith(color: _error ? RC.danger : RC.mint))),
+      const SizedBox(height: RS.xs),
+      Align(
+        alignment: Alignment.centerRight,
+        child: FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size(RS.minTouch, RS.minTouch)),
+          onPressed: _busy ? null : _send,
+          icon: const Icon(Icons.send_rounded),
+          label: Text(_busy ? 'Gönderiliyor…' : 'Gönder'),
+        ),
+      ),
+    ]);
+  }
+}

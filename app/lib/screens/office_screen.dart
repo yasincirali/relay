@@ -222,7 +222,7 @@ class _OfficeScreenState extends ConsumerState<OfficeScreen> with SingleTickerPr
               leading: Icon(agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).icon,
                   color: agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).color),
               title: Text(a.name),
-              subtitle: Text('${roleTr(a.role)} · ${agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).label}'),
+              subtitle: Text(a.note ?? '${roleTr(a.role)} · ${agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).label}'),
               onTap: () => showAgentSheet(context, s, a, st.events),
             ),
         ]),

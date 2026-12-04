@@ -78,7 +78,11 @@ public static class ReadApi
             o["state"] = JsonNode.Parse(r.GetString(5));
         }
 
-        o["actors"] = await RowsAsync(conn, tx, "select actor_key, display_name, role, desk, silhouette from actors where project_id = @p order by actor_key", id, ct);
+        o["actors"] = await RowsAsync(conn, tx, """
+            select actor_key, display_name, role, desk, silhouette, activity, activity_at,
+                   (select count(*) from owner_notes n where n.project_id = a.project_id and n.actor_key = a.actor_key and n.delivered_at is null) as pending_notes
+            from actors a where project_id = @p order by actor_key
+            """, id, ct);
         o["work_items"] = await RowsAsync(conn, tx, """
             select w.id, w.title, w.priority, w.assignee, w.size, w.depends_on, coalesce(wp.status, w.status) as status,
                    wp.holder_actor_id, w.sprint_id
