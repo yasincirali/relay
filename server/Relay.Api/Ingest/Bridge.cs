@@ -225,8 +225,9 @@ public static class Bridge
     /// aktif sayısına göre dağıtır (5'i aşınca sahne uzaklaşır). Alt ajanlar ana thread'in masasındadır.</summary>
     static async Task SeatAsync(NpgsqlConnection conn, NpgsqlTransaction tx, IngestScope scope, EventInput e, CancellationToken ct)
     {
-        var key = e.FromActorId;
-        if (string.IsNullOrEmpty(key) || key.Contains('/') || e.Type is not ("session.started" or "session.ended")) return;
+        // Alt ajan olayı (claude-x/ajan) ana thread'i oturtur: duyurusu kaçmış eski thread ofise ilk alt ajanında düşer.
+        var key = e.FromActorId?.Split('/')[0];
+        if (string.IsNullOrEmpty(key) || e.Type is "work.consult_answered" or "owner.decision_applied") return;
         if (e.Type == "session.ended")
         {
             await using var free = new NpgsqlCommand("update actors set desk = null where project_id = @p and actor_key = @k and role = 'agent'", conn, tx);
@@ -276,6 +277,58 @@ public static class Bridge
             CorrelationId: o["correlation_id"]?.ToString(),
             EvidenceRef: o["evidence_ref"]?.ToString(),
             Metadata: o["metadata"] as JsonObject)).ToList();
+    }
+
+    static readonly string[] ActivityFields = { "tool", "target", "commit", "note", "repo" };
+
+    /// <summary>POST /v1/bridge/activity (2026-12-04, yasin seçenek B): thread'in o anki aracı/dosyası, son commit başlığı
+    /// ve kendi tek satırlık notu actors satırına yazılır (olay değil, son değer). Yanıtta sahibin bu thread'e bekleyen
+    /// notları döner ve "iletildi" işaretlenir; köprü bunları thread'e verir. Konuşma/komut metni kabul edilmez:
+    /// yalnız bilinen alanlar, her biri 200 karakterle sınırlı.</summary>
+    public static async Task<IResult> ActivityAsync(HttpRequest req, NpgsqlDataSource db, CancellationToken ct)
+    {
+        var body = await GitHubWebhook.ReadBodyAsync(req, 4096, ct);
+        if (body is null) return Results.StatusCode(413);
+        await using var conn = await db.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        var auth = await AuthenticateAsync(req, conn, tx, ct) ?? await ClientAuthAsync(req, conn, tx, ct);
+        if (auth is null || auth.Kind != "claude_bridge") return Results.Unauthorized();
+        JsonObject? o;
+        try { o = JsonNode.Parse(body) as JsonObject; }
+        catch (JsonException) { return Results.BadRequest(); }
+        var actor = o?["actor"]?.ToString();
+        if (string.IsNullOrEmpty(actor) || actor.Length > 120 || actor.Contains('/')) return Results.BadRequest(new { error = "actor" });
+        var act = new JsonObject();
+        if (o!["activity"] is JsonObject a)
+            foreach (var f in ActivityFields)
+                if (a[f]?.ToString() is { Length: > 0 } v) act[f] = v.Length > 200 ? v[..200] : v;
+
+        await using (var up = new NpgsqlCommand("""
+            update actors set activity = case when @a::jsonb ? 'note' or activity is null then @a::jsonb
+                                              else @a::jsonb || jsonb_build_object('note', activity->'note') end,
+                              activity_at = now()
+            where project_id = @p and actor_key = @k
+            """, conn, tx))
+        {
+            up.Parameters.AddWithValue("a", NpgsqlTypes.NpgsqlDbType.Jsonb, act.ToJsonString());
+            up.Parameters.AddWithValue("p", auth.ProjectId);
+            up.Parameters.AddWithValue("k", actor);
+            await up.ExecuteNonQueryAsync(ct);
+        }
+        var notes = new JsonArray();
+        await using (var q = new NpgsqlCommand("""
+            update owner_notes set delivered_at = now()
+            where project_id = @p and actor_key = @k and delivered_at is null
+            returning body, created_at
+            """, conn, tx))
+        {
+            q.Parameters.AddWithValue("p", auth.ProjectId);
+            q.Parameters.AddWithValue("k", actor);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) notes.Add(new JsonObject { ["body"] = r.GetString(0), ["at"] = r.GetFieldValue<DateTimeOffset>(1).ToString("O") });
+        }
+        await tx.CommitAsync(ct);
+        return Results.Ok(new JsonObject { ["notes"] = notes });
     }
 
     /// <summary>GET /v1/bridge/decisions: kaydedilmiş ama iletilmemiş kararlar. İş akışı Relay'den çeker;

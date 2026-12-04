@@ -2,12 +2,17 @@
 Sahte yerel sunucuya karşı koşar; ağ gerekmez. CI: python3 bridge/test_hook.py"""
 import http.server, json, os, subprocess, sys, tempfile, threading
 
-got = []
+got, acts = [], []
 class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        got.extend((self.headers["X-Relay-Repo"], e["type"], e["from_actor_id"]) for e in b["events"])
-        self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+        out = b"{}"
+        if self.path == "/v1/bridge/activity":
+            acts.append(b)
+            out = json.dumps({"notes": [{"body": "testleri unutma"}]}).encode()
+        else:
+            got.extend((self.headers["X-Relay-Repo"], e["type"], e["from_actor_id"]) for e in b["events"])
+        self.send_response(200); self.end_headers(); self.wfile.write(out)
     def log_message(self, *a): pass
 
 srv = http.server.HTTPServer(("127.0.0.1", 0), H)
@@ -23,11 +28,16 @@ env.pop("RELAY_REPO", None); env.pop("RELAY_ACTOR", None)
 here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "relay.py")
 def hook(**d):
     d.setdefault("session_id", "oturum42")
-    subprocess.run([sys.executable, here, "hook"], input=json.dumps(d), text=True, env=env, check=True)
+    return subprocess.run([sys.executable, here, "hook"], input=json.dumps(d), text=True, env=env, check=True, capture_output=True).stdout
 
 hook(hook_event_name="SessionStart", cwd=home)                     # repo yok: sessiz
 hook(hook_event_name="PostToolUse", cwd=home, tool_input={"file_path": os.path.join(home, "alfa", "yeni", "x.txt")})
-hook(hook_event_name="PostToolUse", cwd=os.path.join(home, "alfa"), tool_input={})  # aynı repo: tekrar yok
+out = hook(hook_event_name="PostToolUse", cwd=os.path.join(home, "alfa"), tool_name="Bash",
+           tool_input={"command": "API_KEY=gizli flutter test --dart-define=TOKEN=gizli"})  # aynı repo: tekrar yok
+# Canlı iş: yalnız araç adı + komutun ilk sözcüğü gider; argüman ve ortam ataması gitmez. Sahibin notu bağlama döner.
+assert acts[-1] == {"actor": "claude-oturum", "activity": {"tool": "Bash", "target": "flutter"}}, acts
+assert "gizli" not in json.dumps(acts)
+assert "testleri unutma" in json.loads(out)["hookSpecificOutput"]["additionalContext"], out
 hook(hook_event_name="SubagentStart", cwd=home, agent_id="a1")     # son repoya gider
 hook(hook_event_name="PostToolUse", cwd=os.path.join(home, "beta"), tool_input={})
 hook(hook_event_name="SessionEnd", cwd=home)
@@ -48,7 +58,7 @@ env.update(RELAY_URL=f"http://localhost:{srv2.server_port}", CLAUDE_CODE_ACCOUNT
 env.pop("RELAY_BRIDGE_TOKEN")
 hook(hook_event_name="PostToolUse", session_id="oturum43", cwd=os.path.join(home, "alfa"), tool_input={})
 srv2.shutdown()
-assert len(seen) == 1 and "Authorization" not in seen[0] and len(seen[0]["X-Relay-Client"]) == 64, seen
+assert len(seen) == 2 and "Authorization" not in seen[0] and len(seen[0]["X-Relay-Client"]) == 64, seen
 assert "hesap-123" not in json.dumps(seen)
 print("ok")
 # Onay bekleyen istek duyuru sayılmaz: onaydan sonraki ilk araç çağrısı yeniden gönderir.

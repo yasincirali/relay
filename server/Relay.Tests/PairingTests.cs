@@ -46,6 +46,26 @@ public sealed partial class AcceptanceTests
         // Ofis yalnız masalı aktörü çizer: başlayan thread boş bir masaya oturur.
         Assert.Equal(1, h.ScalarAsync("select count(*) from actors where project_id = $1 and actor_key = 'claude-abc' and role = 'agent' and desk is not null", p.ProjectId).Result);
 
+        // Canlı iş + sahibin notu: not kuyruğa girer, köprünün bir sonraki adımında döner ve bir kez iletilir.
+        Assert.Equal(HttpStatusCode.NotFound, (await h.Client(owner).PostAsJsonAsync($"/v1/projects/{p.ProjectId}/actors/claude-yok/notes", new { body = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await h.Client(owner).PostAsJsonAsync($"/v1/projects/{p.ProjectId}/actors/claude-abc/notes", new { body = "önce testleri koş" })).StatusCode);
+        async Task<JsonObject> Activity(object act)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, "/v1/bridge/activity") { Content = JsonContent.Create(new { actor = "claude-abc", activity = act }) };
+            req.Headers.Add("X-Relay-Client", client);
+            req.Headers.Add("X-Relay-Repo", slug);
+            var res = await h.Client().SendAsync(req);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            return (await res.Content.ReadFromJsonAsync<JsonObject>())!;
+        }
+        Assert.Equal("önce testleri koş", (await Activity(new { note = "Ofis masalarını düzeltiyorum" }))["notes"]![0]!["body"]!.ToString());
+        Assert.Empty((await Activity(new { tool = "Edit", target = "app/lib/x.dart", prompt = "gizli" }))["notes"]!.AsArray());
+        var snap = (await h.Client(owner).GetFromJsonAsync<JsonObject>($"/v1/projects/{p.ProjectId}/snapshot"))!;
+        var act = snap["actors"]!.AsArray().Single(a => a!["actor_key"]!.ToString() == "claude-abc")!["activity"]!;
+        Assert.Equal("app/lib/x.dart", act["target"]!.ToString());
+        Assert.Equal("Ofis masalarını düzeltiyorum", act["note"]!.ToString());
+        Assert.Null(act["prompt"]);
+
         Assert.Equal(HttpStatusCode.NoContent, (await h.Client(owner).PostAsync($"/v1/projects/{p.ProjectId}/clients/{c["id"]}/revoke", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsClient(client, slug, "pc3-" + slug)).StatusCode);
         Assert.Equal(1, Events());

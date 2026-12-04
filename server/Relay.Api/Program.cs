@@ -118,6 +118,7 @@ app.MapGet("/healthz", () => Results.Ok(new { ok = true }));
 app.MapPost("/v1/webhooks/github", GitHubWebhook.HandleAsync).RequireRateLimiting("ingest");
 app.MapPost("/v1/ingest/bridge", Bridge.IngestAsync).RequireRateLimiting("ingest");
 app.MapGet("/v1/bridge/decisions", Bridge.PendingDecisionsAsync).RequireRateLimiting("ingest");
+app.MapPost("/v1/bridge/activity", Bridge.ActivityAsync).RequireRateLimiting("ingest");
 app.MapPost("/v1/bridge/decisions/{id:guid}/forwarded", Bridge.ForwardedAsync).RequireRateLimiting("ingest");
 Setup.Map(app);
 GitHubLogin.Map(app);

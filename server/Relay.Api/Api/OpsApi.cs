@@ -26,6 +26,7 @@ public static class OpsApi
         g.MapGet("/projects/{id:guid}/clients", ClientsAsync);
         g.MapPost("/projects/{id:guid}/clients/{client:guid}/approve", (Guid id, Guid client, ClaimsPrincipal u, NpgsqlDataSource db, CancellationToken ct) => ClientActionAsync(id, client, true, u, db, ct));
         g.MapPost("/projects/{id:guid}/clients/{client:guid}/revoke", (Guid id, Guid client, ClaimsPrincipal u, NpgsqlDataSource db, CancellationToken ct) => ClientActionAsync(id, client, false, u, db, ct));
+        g.MapPost("/projects/{id:guid}/actors/{actor}/notes", NoteAsync);
         g.MapPost("/projects/{id:guid}/workspace-bridge-token", WorkspaceTokenAsync);
         g.MapPost("/projects/{id:guid}/sources/{integration:guid}/revoke", RevokeSourceAsync);
         g.MapGet("/projects/{id:guid}/dead-letters", DeadLettersAsync);
@@ -217,6 +218,30 @@ public static class OpsApi
             ? await Ingest.Bridge.ApproveClientAsync(conn, access.WorkspaceId, client, ct)
             : await Ingest.Bridge.RevokeClientAsync(conn, access.WorkspaceId, client, ct);
         return ok ? Results.NoContent() : Results.NotFound();
+    }
+
+    public sealed record NoteBody(string Body);
+
+    /// <summary>Sahibin thread'e notu (2026-12-04): kuyruğa girer, köprü thread'in bir sonraki adımında alır.
+    /// Yalnız sahip; thread'i yarıda kesmez, sıradaki araç çağrısından önce ulaşır.</summary>
+    static async Task<IResult> NoteAsync(Guid id, string actor, NoteBody body, ClaimsPrincipal user, NpgsqlDataSource db, CancellationToken ct)
+    {
+        if (Authz.UserId(user) is not { } uid) return Results.Unauthorized();
+        var text = body.Body?.Trim() ?? "";
+        if (text.Length is 0 or > 1000) return Results.BadRequest(new { error = "1-1000 karakter" });
+        await using var conn = await db.OpenConnectionAsync(ct);
+        var access = await Authz.ProjectAsync(conn, uid, id, ct: ct);
+        if (access is null) return Results.NotFound();
+        if (access.Role != "owner") return Results.Forbid();
+        await using var cmd = new NpgsqlCommand("""
+            insert into owner_notes(project_id, actor_key, body, created_by)
+            select @p, @k, @b, @u where exists (select 1 from actors where project_id = @p and actor_key = @k and role = 'agent')
+            """, conn);
+        cmd.Parameters.AddWithValue("p", id);
+        cmd.Parameters.AddWithValue("k", actor);
+        cmd.Parameters.AddWithValue("b", text);
+        cmd.Parameters.AddWithValue("u", uid);
+        return await cmd.ExecuteNonQueryAsync(ct) == 1 ? Results.NoContent() : Results.NotFound();
     }
 
     /// <summary>Repoyu Relay'den kaldırır (yalnız sahip): proje arşivlenir, kaynakları durur, geçmiş silinmez.</summary>

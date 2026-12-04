@@ -5,6 +5,9 @@ Karar kaydı (2026-12-02):
 - Yalnız izinli alanlar gider: tür, zaman, oturum kimliği, aktör, iş kimliği, kanıt referansı.
   Transkript, prompt, araç girdisi/çıktısı ASLA okunmaz ve gönderilmez (hook stdin'indeki
   transcript_path dahil).
+- Canlı iş (yasin 2026-12-04, seçenek B): her araçtan sonra yalnız araç adı, repo içi dosya yolu, Bash komutunun
+  ilk sözcüğü ve son commit başlığı gider; thread kendi notunu `relay.py not "..."` ile bilerek yazar. Komut metni,
+  dosya içeriği ve konuşma gitmez. Yanıtta sahibin notu varsa thread'e hook bağlamı olarak verilir.
 - Durma (Stop/SubagentStop) devir değildir. Devir yalnız `relay.py handoff` ile, açıkça.
 - Hook hiçbir zaman oturumu bozmaz: hata sessizce yutulur, çıkış kodu 0, zaman aşımı 3 sn.
 - source_event_id deterministik: aynı hook iki kez koşarsa sunucu tek olay yazar.
@@ -61,10 +64,14 @@ def client_id():
 
 
 def post(events, cwd=None, repo=None):
+    return _send("/v1/ingest/bridge", {"events": events}, repo or repo_name(cwd))
+
+
+def _send(path, payload, repo):
     url, token = os.environ.get("RELAY_URL", ""), os.environ.get("RELAY_BRIDGE_TOKEN", "")
     if not url.startswith("https://") and not url.startswith("http://localhost"):
         return None  # Yapılandırılmamış ya da https değil: hiçbir şey gönderme.
-    headers = {"Content-Type": "application/json", "X-Relay-Repo": repo or repo_name(cwd)}
+    headers = {"Content-Type": "application/json", "X-Relay-Repo": repo}
     if token:
         headers["Authorization"] = "Bearer " + token
     elif client_id():
@@ -74,8 +81,8 @@ def post(events, cwd=None, repo=None):
     else:
         return None
     req = urllib.request.Request(
-        url.rstrip("/") + "/v1/ingest/bridge",
-        data=json.dumps({"events": events}).encode(),
+        url.rstrip("/") + path,
+        data=json.dumps(payload).encode(),
         headers=headers,
         method="POST",
     )
@@ -84,6 +91,45 @@ def post(events, cwd=None, repo=None):
             return json.loads(r.read() or b"{}")
     except Exception:
         return None  # Ulaşılamayan sunucu oturumu bozmaz.
+
+
+def _git(d, *args):
+    try:
+        return subprocess.run(["git", "-C", d, *args], capture_output=True, text=True, timeout=1).stdout.strip()
+    except Exception:
+        return ""
+
+
+def activity_of(data):
+    """Araçtan yalnız adı ve hedefin adı: dosyada repo içi yol, Bash'te komutun ilk sözcüğü. İçerik okunmaz."""
+    ti = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
+    act = {"tool": str(data.get("tool_name", ""))[:40]}
+    p = ti.get("file_path") or ti.get("notebook_path")
+    d = data.get("cwd") or os.getcwd()
+    if isinstance(p, str) and p:
+        d = os.path.dirname(p)
+        while d and not os.path.isdir(d):
+            d = os.path.dirname(d)
+        top = _git(d, "rev-parse", "--show-toplevel") if d else ""
+        act["target"] = os.path.relpath(p, top) if top else os.path.basename(p)
+    elif isinstance(ti.get("command"), str):
+        # Komutun ilk sözcüğü (ör. flutter, git); argümanlar sır taşıyabilir, gitmez. Ortam atamaları atlanır.
+        words = [w for w in ti["command"].split() if "=" not in w]
+        first = os.path.basename(words[0]) if words else ""
+        if first.replace("-", "").replace("_", "").replace(".", "").isalnum():
+            act["target"] = first[:40]
+    commit = _git(d, "log", "-1", "--format=%s") if d else ""
+    if commit:
+        act["commit"] = commit[:200]
+    return act
+
+
+def notes_context(res):
+    notes = (res or {}).get("notes") or []
+    if not notes:
+        return None
+    lines = [f"- {n.get('body', '')}" for n in notes]
+    return "İş sahibi Relay'den bu thread'e not yazdı (sıradaki adımdan önce dikkate al):\n" + "\n".join(lines)
 
 
 def stable_id(*parts):
@@ -163,6 +209,14 @@ def hook():
     if name in ("SessionStart", "PostToolUse"):
         announce(repo)
         _save(path, st)
+        ctx = None
+        if name == "PostToolUse" and repo in st["repos"]:
+            ctx = notes_context(_send("/v1/bridge/activity", {"actor": actor, "activity": activity_of(data)}, repo))
+        elif name == "SessionStart" and os.environ.get("RELAY_URL"):
+            ctx = ('Relay ofisi bu thread\'i gösteriyor. İşe başlayınca ve konu değişince tek satırla ne yaptığını yaz: '
+                   'python3 ~/.claude/relay.py not "<ne yapıyorsun>". Sır, kişisel veri, müşteri verisi yazma.')
+        if ctx:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": ctx}}, ensure_ascii=False))
         return
     meta = {"outcome": "interrupted" if data.get("reason") in ("error", "interrupted") else "completed"} if name in ("SubagentStop", "SessionEnd") else {}
     if name == "SessionEnd":
@@ -178,6 +232,15 @@ def hook():
         post([event(HOOK_TYPES[name], target, meta)], repo=target)
         st["last"] = target
         _save(path, st)
+
+
+def note(text):
+    """Thread'in bilerek yazdığı tek satırlık "ne yapıyorum" notu (seçenek B). Ofiste karakterin altında görünür."""
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    actor = os.environ.get("RELAY_ACTOR") or ("claude-" + session[:6] if session else "claude")
+    res = _send("/v1/bridge/activity", {"actor": actor, "activity": {"note": text.strip()[:200]}}, repo_name())
+    ctx = notes_context(res)
+    print(ctx or json.dumps({"sent": res is not None}, ensure_ascii=False))
 
 
 def signal(argv):
@@ -248,5 +311,8 @@ if __name__ == "__main__":
             hook()
         except Exception:
             pass  # Hook oturumu asla bozmaz.
+        sys.exit(0)
+    if len(sys.argv) > 2 and sys.argv[1] == "not":
+        note(" ".join(sys.argv[2:]))
         sys.exit(0)
     signal(sys.argv[1:])

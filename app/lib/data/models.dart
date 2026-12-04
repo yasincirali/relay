@@ -7,11 +7,19 @@ typedef Json = Map<String, dynamic>;
 DateTime? _date(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : null;
 
 class Actor {
-  Actor(this.key, this.name, this.role, this.desk, this.silhouette);
+  Actor(this.key, this.name, this.role, this.desk, this.silhouette, {this.activity = const {}, this.activityAt, this.pendingNotes = 0});
   final String key, name, role;
   final String? desk, silhouette;
-  factory Actor.fromJson(Json j) =>
-      Actor(j['actor_key'], j['display_name'], j['role'], j['desk'], j['silhouette']);
+
+  /// Köprünün son bildirdiği canlı iş (2026-12-04, seçenek B): tool, target, commit, note. Konuşma metni yok.
+  final Json activity;
+  final DateTime? activityAt;
+  final int pendingNotes;
+  String? get note => activity['note'] as String?;
+  factory Actor.fromJson(Json j) => Actor(j['actor_key'], j['display_name'], j['role'], j['desk'], j['silhouette'],
+      activity: (j['activity'] as Map?)?.cast<String, dynamic>() ?? const {},
+      activityAt: _date(j['activity_at']),
+      pendingNotes: (j['pending_notes'] as num?)?.toInt() ?? 0);
 }
 
 /// Ajan ekseni: unknown | active | completed | interrupted. Sinyal yoksa "Bilinmiyor".

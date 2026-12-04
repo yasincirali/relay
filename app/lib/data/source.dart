@@ -177,6 +177,10 @@ class RelayApi {
   Future<List<BridgeClient>> clients(String project) async =>
       [for (final j in (await _send('GET', '/v1/projects/$project/clients'))['clients'] as List) BridgeClient(j as Json)];
 
+  /// Sahibin thread'e notu: köprü thread'in bir sonraki adımında iletir.
+  Future<void> sendNote(String project, String actor, String body) =>
+      _send('POST', '/v1/projects/$project/actors/${Uri.encodeComponent(actor)}/notes', body: {'body': body});
+
   /// Bekleyen istemciyi onaylar ya da istemciyi kaldırır/reddeder.
   Future<void> clientAction(String project, String client, {required bool approve}) =>
       _send('POST', '/v1/projects/$project/clients/$client/${approve ? 'approve' : 'revoke'}');
