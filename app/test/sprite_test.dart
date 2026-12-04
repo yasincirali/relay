@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:relay/data/models.dart';
 import 'package:relay/widgets/office_stage.dart';
 import 'package:relay/widgets/sprite_anim.dart';
 
@@ -56,5 +57,31 @@ void main() {
     expect(spriteState(Pose.raisingHand), 'decision');
     expect(spriteState(Pose.unknown), 'idle');
     expect(spriteState(Pose.stopped), 'stopped');
+  });
+
+  test('masayı aktif thread belirler; masa yetmezse sahne uzaklaşır', () {
+    Snapshot snap(int n, {bool owner = false}) => Snapshot(
+          projectId: 'p', projectName: 'p', sprintLabel: null, lastVerifiedAt: null, highWaterSeq: 0, cursor: '',
+          role: 'owner', agentStates: const {}, workItems: const [], sprint: null, decisions: const [], demos: const [],
+          evidence: const {}, releases: const [], lastMeaningfulSeq: null,
+          actors: [
+            if (owner) Actor('sen', 'Sen', 'owner', 'owner', null),
+            Actor('claude-bitti', 'Claude bitti', 'agent', null, 'bun'),
+            for (var i = 0; i < n; i++) Actor('claude-$i', 'Claude $i', 'agent', 'aktif', 'bun'),
+          ],
+        );
+    final five = seatingOf(snap(5));
+    expect(five.scale, 1);
+    expect(five.at.length, 5, reason: 'biten thread oturmaz');
+    expect(five.at.values.toSet(), deskPositions.values.toSet());
+    final withOwner = seatingOf(snap(4, owner: true));
+    expect(withOwner.at['sen'], deskPositions['owner']);
+    final six = seatingOf(snap(6));
+    expect(six.zoomed, isTrue);
+    expect(six.at.length, 6);
+    expect(six.at.values.toSet().length, 6, reason: 'iki thread aynı yere oturmaz');
+    final many = seatingOf(snap(14, owner: true));
+    expect(many.at.length, 15);
+    expect(many.scale, lessThan(six.scale));
   });
 }
