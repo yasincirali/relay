@@ -51,3 +51,18 @@ srv2.shutdown()
 assert len(seen) == 1 and "Authorization" not in seen[0] and len(seen[0]["X-Relay-Client"]) == 64, seen
 assert "hesap-123" not in json.dumps(seen)
 print("ok")
+# Onay bekleyen istek duyuru sayılmaz: onaydan sonraki ilk araç çağrısı yeniden gönderir.
+pend = []
+class H3(H):
+    def do_POST(self):
+        pend.append(1)
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(202); self.end_headers(); self.wfile.write(b'{"pending":true}')
+srv3 = http.server.HTTPServer(("127.0.0.1", 0), H3)
+threading.Thread(target=srv3.serve_forever, daemon=True).start()
+env.update(RELAY_URL=f"http://localhost:{srv3.server_port}")
+for _ in range(2):
+    hook(hook_event_name="PostToolUse", session_id="oturum44", cwd=os.path.join(home, "alfa"), tool_input={})
+srv3.shutdown()
+assert len(pend) == 2, pend
+print("ok")
