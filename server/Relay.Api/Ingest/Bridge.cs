@@ -209,12 +209,63 @@ public static class Bridge
                 // "Apple API doğruladı" işaretini yalnız Relay'in kendi doğrulayıcısı koyar; köprü beyanı bunu taşıyamaz.
                 e.Metadata?.Remove("verified_by");
                 var res = await EventAppender.AppendAsync(conn, tx, scope, e with { Source = auth.Kind }, ct);
+                if (auth.Kind == "claude_bridge") await SeatAsync(conn, tx, scope, e, ct);
                 results.Add(new JsonObject { ["source_event_id"] = e.SourceEventId, ["seq"] = res.Seq, ["duplicate"] = res.Duplicate });
             }
         }
         catch (IngestRejected ex) { return Results.UnprocessableEntity(new { error = ex.Message }); }
         await tx.CommitAsync(ct);
         return Results.Ok(new JsonObject { ["accepted"] = results });
+    }
+
+    static readonly string[] AgentDesks = { "dev", "review", "lead", "release" };
+    static readonly string[] AgentLooks = { "bun", "curly", "glasses", "beanie" };
+
+    /// <summary>Ofis yalnız actors tablosundaki masalı kişileri çizer (2026-12-04). Köprüden gelen her thread
+    /// (claude-&lt;oturum6&gt;) başlayınca boş bir masaya oturur, bitince masası boşalır. Alt ajanlar ana thread'in masasındadır.</summary>
+    static async Task SeatAsync(NpgsqlConnection conn, NpgsqlTransaction tx, IngestScope scope, EventInput e, CancellationToken ct)
+    {
+        var key = e.FromActorId;
+        if (string.IsNullOrEmpty(key) || key.Contains('/')) return;
+        if (e.Type == "session.ended")
+        {
+            await using var free = new NpgsqlCommand("update actors set desk = null where project_id = @p and actor_key = @k and role = 'agent'", conn, tx);
+            free.Parameters.AddWithValue("p", scope.ProjectId);
+            free.Parameters.AddWithValue("k", key);
+            await free.ExecuteNonQueryAsync(ct);
+            return;
+        }
+        if (e.Type != "session.started") return;
+        var desks = new HashSet<string>();
+        var looks = new HashSet<string>();
+        string? mine = null;
+        await using (var q = new NpgsqlCommand("select actor_key, desk, silhouette from actors where project_id = @p", conn, tx))
+        {
+            q.Parameters.AddWithValue("p", scope.ProjectId);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                if (r.GetString(0) == key) mine = r.IsDBNull(1) ? "" : r.GetString(1);
+                if (!r.IsDBNull(1)) desks.Add(r.GetString(1));
+                if (!r.IsDBNull(2)) looks.Add(r.GetString(2));
+            }
+        }
+        if (!string.IsNullOrEmpty(mine)) return;
+        // shortcut: masalar doluysa thread masasız kalır (sahnede "+N" sayılır); çok thread'de eski oturumu kaldırmak gerekirse buraya.
+        var desk = AgentDesks.FirstOrDefault(d => !desks.Contains(d));
+        var look = AgentLooks.FirstOrDefault(l => !looks.Contains(l)) ?? AgentLooks[key.Sum(c => c) % AgentLooks.Length];
+        await using var up = new NpgsqlCommand("""
+            insert into actors(workspace_id, project_id, actor_key, display_name, role, desk, silhouette)
+            values (@w, @p, @k, @n, 'agent', @d, @s)
+            on conflict (project_id, actor_key) do update set desk = excluded.desk
+            """, conn, tx);
+        up.Parameters.AddWithValue("w", scope.WorkspaceId);
+        up.Parameters.AddWithValue("p", scope.ProjectId);
+        up.Parameters.AddWithValue("k", key);
+        up.Parameters.AddWithValue("n", "Claude " + key.Replace("claude-", ""));
+        up.Parameters.AddWithValue("d", (object?)desk ?? DBNull.Value);
+        up.Parameters.AddWithValue("s", look);
+        await up.ExecuteNonQueryAsync(ct);
     }
 
     public static List<EventInput> Parse(byte[] body)
