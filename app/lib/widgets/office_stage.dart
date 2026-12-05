@@ -158,7 +158,7 @@ class OfficeStage extends StatelessWidget {
                 size: pin,
                 highlight: move != null && move!.arrived && targetOf(snapshot, move!.event) == seats.at[a.key],
                 walking: move != null && !move!.arrived && move!.event.from == a.key,
-                askingOwner: seats.at[a.key] == ownerSeat && decisionOpen,
+                askingOwner: (seats.at[a.key] == ownerSeat && decisionOpen) || a.waiting != null,
                 papers: seats.at[a.key] == ownerSeat ? snapshot.decisions.where((d) => d.isOpen).length : 0,
                 onTap: () => onActorTap(a),
               ))),
@@ -322,7 +322,7 @@ class _ActorPinState extends State<_ActorPin> with SingleTickerProviderStateMixi
   Widget build(BuildContext context) {
     final look = agentLook(widget.state.state);
     final box = figureBox(widget.size);
-    final label = widget.askingOwner ? 'senden karar bekliyor' : look.label;
+    final label = widget.actor.waitingLabel ?? (widget.askingOwner ? 'senden karar bekliyor' : look.label);
     final side = spriteSide(widget.size);
     final isOwner = widget.papers > 0 || widget.actor.role == 'owner';
     final target = (widget.actor.activity['target'] as String?)?.split('/').last;

@@ -279,7 +279,7 @@ public static class Bridge
             Metadata: o["metadata"] as JsonObject)).ToList();
     }
 
-    static readonly string[] ActivityFields = { "tool", "target", "commit", "note", "repo" };
+    static readonly string[] ActivityFields = { "tool", "target", "commit", "note", "repo", "waiting", "waiting_tool" };
 
     /// <summary>POST /v1/bridge/activity (2026-12-04, yasin seçenek B): thread'in o anki aracı/dosyası, son commit başlığı
     /// ve kendi tek satırlık notu actors satırına yazılır (olay değil, son değer). Yanıtta sahibin bu thread'e bekleyen
@@ -303,8 +303,10 @@ public static class Bridge
             foreach (var f in ActivityFields)
                 if (a[f]?.ToString() is { Length: > 0 } v) act[f] = v.Length > 200 ? v[..200] : v;
 
+        // Bekleme sinyali (2026-12-05) son aracı ve notu silmez, üstüne yazılır; sonraki araç bildirimi onu temizler.
         await using (var up = new NpgsqlCommand("""
-            update actors set activity = case when @a::jsonb ? 'note' or activity is null then @a::jsonb
+            update actors set activity = case when @a::jsonb ? 'waiting' then (coalesce(activity, '{}'::jsonb) - 'waiting_tool') || @a::jsonb
+                                              when @a::jsonb ? 'note' or activity is null then @a::jsonb
                                               else @a::jsonb || jsonb_build_object('note', activity->'note') end,
                               activity_at = now()
             where project_id = @p and actor_key = @k
