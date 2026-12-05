@@ -5,7 +5,9 @@ import '../data/models.dart';
 import '../data/sync.dart';
 import '../labels.dart';
 import '../theme.dart';
+import '../data/lines.dart';
 import '../widgets/cards.dart';
+import '../widgets/line_map.dart';
 
 enum FeedFilter { all, handoff, mine, release }
 
@@ -159,24 +161,80 @@ class _LifecycleGroup extends StatelessWidget {
       );
 }
 
-/// İşler: Sprint ve Backlog kardeş sekmeler (§03). Mobilde Kanban yerine durumla gruplanmış liste.
-class WorksScreen extends ConsumerWidget {
+/// İşler (yasin 2026-12-04): önce hat haritası — her iş bir hat, beş sabit durak. Sprint panosu olan
+/// projede Sprint ve Backlog kardeş sekme olarak kalır (§03); olmayan projede boş sekme gösterilmez.
+class WorksScreen extends ConsumerStatefulWidget {
   const WorksScreen({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WorksScreen> createState() => _WorksScreenState();
+}
+
+class _WorksScreenState extends ConsumerState<WorksScreen> with SingleTickerProviderStateMixin {
+  // Tek saat bütün hatların nabzını sürer; Hareketi Azalt'ta durur (son kare sabit).
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    RM.of(context).reduce ? _pulse.stop() : _pulse.repeat();
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final st = ref.watch(relayProvider);
     final s = st.snapshot;
     if (s == null) return const Center(child: CircularProgressIndicator());
+    final lines = LinesView(snapshot: s, events: st.events, pulse: _pulse);
+    if (s.workItems.isEmpty && s.sprint == null) {
+      return ListView(padding: const EdgeInsets.only(bottom: RS.xl), children: [ProjectHeader(state: st, title: 'İşler'), lines]);
+    }
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: NestedScrollView(
         headerSliverBuilder: (_, _) => [
           SliverToBoxAdapter(child: ProjectHeader(state: st, title: 'İşler')),
-          const SliverToBoxAdapter(child: TabBar(tabs: [Tab(text: 'Sprint'), Tab(text: 'Backlog')])),
+          const SliverToBoxAdapter(child: TabBar(tabs: [Tab(text: 'Hatlar'), Tab(text: 'Sprint'), Tab(text: 'Backlog')])),
         ],
-        body: TabBarView(children: [_SprintTab(s), _BacklogTab(s)]),
+        body: TabBarView(children: [
+          ListView(padding: const EdgeInsets.only(bottom: RS.xl), children: [lines]),
+          _SprintTab(s),
+          _BacklogTab(s),
+        ]),
       ),
     );
+  }
+}
+
+/// Özet cümlesi + durak başlığı + hatlar. Pano ve ofis de aynı bileşeni kullanır: tek görsel dil.
+class LinesView extends StatelessWidget {
+  const LinesView({super.key, required this.snapshot, required this.events, required this.pulse, this.limit});
+  final Snapshot snapshot;
+  final List<RelayEvent> events;
+  final Animation<double> pulse;
+  final int? limit;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = workLinesOf(snapshot);
+    final shown = limit == null ? all : all.take(limit!).toList();
+    final t = Theme.of(context).textTheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(RS.lg, RS.sm, RS.lg, RS.md),
+        child: Semantics(liveRegion: true, child: Text(linesSummary(all), style: t.titleMedium?.copyWith(color: RC.text))),
+      ),
+      if (shown.isNotEmpty) const LineStopsHeader(),
+      for (final (i, l) in shown.indexed) ...[
+        if (i > 0) const Divider(height: 1, indent: RS.lg, endIndent: RS.lg),
+        LineTile(line: l, pulse: pulse, onTap: () => showLineSheet(context, snapshot, l, events, pulse)),
+      ],
+    ]);
   }
 }
 
