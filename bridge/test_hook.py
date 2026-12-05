@@ -76,3 +76,23 @@ for _ in range(2):
 srv3.shutdown()
 assert len(pend) == 2, pend
 print("ok")
+# Bekleme sinyali: Stop → cevap bekliyor, izin bildirimi → yalnız araç adı, kullanıcı yazınca kalkar. Mesaj metni gitmez.
+acts.clear()
+srv4 = http.server.HTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=srv4.serve_forever, daemon=True).start()
+env.update(RELAY_URL=f"http://localhost:{srv4.server_port}", RELAY_BRIDGE_TOKEN="t")
+hook(hook_event_name="PostToolUse", session_id="oturum45", cwd=os.path.join(home, "alfa"), tool_input={})
+hook(hook_event_name="Notification", session_id="oturum45", cwd=home, notification_type="permission_prompt",
+     message="Claude needs your permission to use Bash")
+hook(hook_event_name="UserPromptSubmit", session_id="oturum45", cwd=home, prompt="gizli istek")
+hook(hook_event_name="Stop", session_id="oturum45", cwd=home)
+srv4.shutdown()
+assert [a["activity"] for a in acts[1:]] == [{"waiting": "permission", "waiting_tool": "Bash"}, {"waiting": "none"}, {"waiting": "input"}], acts
+assert "gizli" not in json.dumps(acts) and "needs your" not in json.dumps(acts)
+# kur: tüm hook'lar bir kez eklenir, başka hook korunur.
+cfg = os.path.join(home, "ayar.json")
+json.dump({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "baska"}]}]}}, open(cfg, "w"))
+subprocess.run([sys.executable, "-c", f"import runpy,sys; m=runpy.run_path({here!r}); m['install']({cfg!r}); m['install']({cfg!r})"], check=True)
+h = json.load(open(cfg))["hooks"]
+assert len(h["Stop"]) == 2 and len(h["PostToolUse"]) == 1 and h["PostToolUse"][0]["matcher"].startswith("Bash"), h
+print("ok")

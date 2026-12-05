@@ -29,7 +29,16 @@ HOOK_TYPES = {
     "SubagentStart": "agent.started",
     "SubagentStop": "agent.stopped",
     "PostToolUse": None,  # olay değil: oturumun hangi repoya girdiğini anlamak için
+    # Bekleme sinyali (2026-12-05, tur 1): olay değil, canlı durum. Stop = tur bitti, sıra kullanıcıda;
+    # Notification = izin ya da cevap bekliyor; UserPromptSubmit = kullanıcı yazdı, bekleme kalktı.
+    "Stop": None,
+    "Notification": None,
+    "UserPromptSubmit": None,
 }
+
+# `relay.py kur` bu listeyi ~/.claude/settings.json'a yazar; kur.sh ve sandikapp kurulum betiği onu çağırır,
+# yeni sinyal eklemek için tek yer burası.
+HOOK_MATCHERS = {"PostToolUse": "Bash|Edit|Write|MultiEdit|NotebookEdit"}
 
 # Oturum başına hangi repolarda göründüğümüz. Proje thread'leri birden çok repolu klasörde
 # (/home/user) açılır; açılışta repo bilinmez. İlk Bash/Edit o repoya girince oturum o projede
@@ -122,6 +131,45 @@ def activity_of(data):
     if commit:
         act["commit"] = commit[:200]
     return act
+
+
+def waiting_of(name, data):
+    """Bekleme türü ve en çok araç adı. Bildirim metni, prompt ve araç girdisi gitmez."""
+    if name == "UserPromptSubmit":
+        return {"waiting": "none"}
+    if name == "Stop":
+        return {"waiting": "input"}
+    kind = str(data.get("notification_type", ""))
+    msg = str(data.get("message", ""))
+    if kind == "permission_prompt" or (not kind and "permission" in msg):
+        act = {"waiting": "permission"}
+        # "Claude needs your permission to use Bash" → yalnız araç adı.
+        tool = msg.rsplit(" use ", 1)[-1].strip() if " use " in msg else ""
+        if tool.replace("_", "").isalnum() and len(tool) <= 40:
+            act["waiting_tool"] = tool
+        return act
+    return {"waiting": "input"}
+
+
+def install(path=None):
+    """Hook'ları kullanıcı ayarına ekler; var olan relay hook'u tekrar eklenmez, başka hook'lara dokunulmaz."""
+    path = path or os.path.expanduser("~/.claude/settings.json")
+    try:
+        s = json.load(open(path))
+    except Exception:
+        s = {}
+    cmd = 'python3 "$HOME/.claude/relay.py" hook'
+    hooks = s.setdefault("hooks", {})
+    for olay in HOOK_TYPES:
+        liste = hooks.setdefault(olay, [])
+        if any("relay.py" in h.get("command", "") for g in liste for h in g.get("hooks", [])):
+            continue
+        grup = {"hooks": [{"type": "command", "command": cmd, "timeout": 5}]}
+        if olay in HOOK_MATCHERS:
+            grup["matcher"] = HOOK_MATCHERS[olay]
+        liste.append(grup)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump(s, open(path, "w"), indent=2)
 
 
 def notes_context(res):
@@ -218,6 +266,11 @@ def hook():
         if ctx:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": ctx}}, ensure_ascii=False))
         return
+    if name in ("Stop", "Notification", "UserPromptSubmit"):
+        target = st.get("last")
+        if target in st["repos"]:
+            _send("/v1/bridge/activity", {"actor": actor, "activity": waiting_of(name, data)}, target)
+        return
     meta = {"outcome": "interrupted" if data.get("reason") in ("error", "interrupted") else "completed"} if name in ("SubagentStop", "SessionEnd") else {}
     if name == "SessionEnd":
         for r in st["repos"] or ([repo] if repo else []):
@@ -311,6 +364,9 @@ if __name__ == "__main__":
             hook()
         except Exception:
             pass  # Hook oturumu asla bozmaz.
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == "kur":
+        install()
         sys.exit(0)
     if len(sys.argv) > 2 and sys.argv[1] == "not":
         note(" ".join(sys.argv[2:]))

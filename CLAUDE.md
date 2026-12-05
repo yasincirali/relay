@@ -30,9 +30,19 @@ renk/boşluk/hareket token'ları). Web kaynaklı skill'lerden yargı alınır, C
 | Sunucu/şema | `postgres-pro`, `sql-pro`; güvenlik yazarken `secure-code-guardian`, denetim `security-reviewer` | — |
 | İnceleme, hata, karar, doküman | `code-reviewer`, `debugging-wizard`, `the-fool`, `architecture-designer`, `spec-miner`, `code-documenter` | — |
 | iOS yerel (ileride Live Activity) | `swift-expert` | — |
+| Ürün fikri, rakip, hedef kitle, pazarlanabilirlik (iyileştirme turu, yasin 2026-12-05) | `competitor-profiling`, `customer-research`, `product-marketing`, `marketing-psychology`; ilk açılış `onboarding` | — |
+| Tur incelemesi (ajan, en fazla 3 paralel, dar görev) | ajanlar `.claude/agents/`: `ux-designer`, `accessibility-specialist`, `qa-tester`, `performance-analyst` | — |
 | Kod keşfi (her iş) | — | `codebase-memory-mcp` önce (`search_graph`, `trace_path`), sonra grep |
 
 Skill'ler `.claude/skills/` altında sandikapp/birdie-smash kopyasıdır. `.mcp.json` yerel Windows
 yollarını taşır; bulutta sandikapp `tool/bulut_kurulum.sh` aynı üç sunucuyu kurar ve skill'leri
-`~/.claude/skills`'e kopyalar. Alınmayanlar: pazarlama/ASO/paywall/trader (ürün değil), Unity
+`~/.claude/skills`'e kopyalar. Alınmayanlar: ASO/paywall/trader/reklam (mağaza ürünü değil; ürün ve rakip skill'leri 2026-12-05'te alındı), Unity
 skill'leri (oyun değil), `design-taste-frontend` (40 MB web varlığı).
+
+## İyileştirme döngüsü (yasin 2026-12-05)
+
+Hedef kitle: agent harness kullanan bireysel uygulama geliştiricileri (vibecoder, tek kişilik stüdyo, birkaç kişi de kullanabilir).
+Takip edilmesi gerekenler: ajan neyi bitirdi, şu an ne üzerinde çalışıyor, teste neyi gönderdi, benden ne bekliyor.
+Tur: 6-8 fikir (muadil uygulama gözlemi dahil) → her fikre üç soru: gerçekten ihtiyaç mı, pazarlanabilir mi, bağlamdan
+taşıyor mu → YAP/YAPMA → YAP kodlanır, test edilir, izinli saatte pushlanır, yeşilde birleşir. Tur kayıtları
+`/mnt/project-files/relay/arge/tur-<n>.md`.

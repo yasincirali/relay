@@ -16,6 +16,15 @@ class Actor {
   final DateTime? activityAt;
   final int pendingNotes;
   String? get note => activity['note'] as String?;
+  /// Thread kullanıcıdan bir şey bekliyor mu (2026-12-05): 'permission' (izin) ya da 'input' (cevap, tur bitti). Yoksa null.
+  String? get waiting => switch (activity['waiting']) { 'permission' => 'permission', 'input' => 'input', _ => null };
+  String? get waitingTool => activity['waiting_tool'] as String?;
+  /// Ekranda tek ifade: "izin bekliyor: Bash", "cevabını bekliyor".
+  String? get waitingLabel => switch (waiting) {
+        'permission' => waitingTool == null ? 'iznini bekliyor' : 'iznini bekliyor: $waitingTool',
+        'input' => 'cevabını bekliyor',
+        _ => null,
+      };
   factory Actor.fromJson(Json j) => Actor(j['actor_key'], j['display_name'], j['role'], j['desk'], j['silhouette'],
       activity: (j['activity'] as Map?)?.cast<String, dynamic>() ?? const {},
       activityAt: _date(j['activity_at']),

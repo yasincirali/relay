@@ -46,6 +46,7 @@ class BoardCounts {
   BoardCounts(Snapshot s)
     : working = s.agentStates.values.where((a) => a.state == 'active').length,
       decisions = s.decisions.where((d) => d.status == 'open').length,
+      waiting = s.actors.where((a) => a.waiting != null).length,
       // Push'landı = PR'ı olan, henüz teste hazır olmayan zincir. CI başarısı teste hazır değildir.
       pushed = s.releases.where((r) => r.pr != null && !r.readyForTest).length,
       testFlight = s.releases.where((r) => r.readyForTest).length,
@@ -56,7 +57,7 @@ class BoardCounts {
       byStatus[w.status] = byStatus[w.status]! + 1;
     }
   }
-  final int working, decisions, pushed, testFlight;
+  final int working, decisions, waiting, pushed, testFlight;
   final Map<String, int> byStatus;
 }
 
@@ -151,13 +152,24 @@ class BoardScreen extends ConsumerWidget {
                     _DecisionStrip(project: e.name, question: d.question, onTap: () => onOpenDecision(e.id)),
                     const SizedBox(height: RS.sm),
                   ],
+                // Bekleyen thread'ler karar şeridiyle aynı dilde, en üstte (tur 1, 2026-12-05): en değerli sinyal.
+                for (final e in list)
+                  for (final a in e.snap?.actors.where((a) => a.waiting != null) ?? const <Actor>[]) ...[
+                    _DecisionStrip(
+                      project: e.name,
+                      title: '${a.name} ${a.waitingLabel}',
+                      question: a.note ?? (a.activity['target'] as String?) ?? 'Cevabı thread\'in kendisinde verirsin.',
+                      onTap: () => onOpenProject(e.id),
+                    ),
+                    const SizedBox(height: RS.sm),
+                  ],
                 Wrap(
                   spacing: RS.sm,
                   runSpacing: RS.sm,
                   children: [
                     _Stat(
                       Icons.front_hand_outlined,
-                      '${sum((c) => c.decisions)} karar bekliyor',
+                      '${sum((c) => c.decisions + c.waiting)} seni bekliyor',
                       RC.amber,
                     ),
                     _Stat(
@@ -225,8 +237,8 @@ class _Stat extends StatelessWidget {
 
 /// Kehribar karar şeridi: ikon + proje + soru, rengin tek başına anlam taşımadığı satır.
 class _DecisionStrip extends StatelessWidget {
-  const _DecisionStrip({required this.project, required this.question, required this.onTap});
-  final String project, question;
+  const _DecisionStrip({required this.project, required this.question, required this.onTap, this.title = 'karar bekliyor'});
+  final String project, question, title;
   final VoidCallback onTap;
 
   @override
@@ -234,7 +246,7 @@ class _DecisionStrip extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     return Semantics(
       button: true,
-      label: '$project, karar bekliyor: $question',
+      label: '$project, $title: $question',
       excludeSemantics: true,
       child: Material(
         color: RC.amber,
@@ -252,7 +264,7 @@ class _DecisionStrip extends StatelessWidget {
                 Expanded(
                   child: Text.rich(
                     TextSpan(children: [
-                      TextSpan(text: '$project · karar bekliyor\n', style: const TextStyle(fontWeight: FontWeight.w600)),
+                      TextSpan(text: '$project · $title\n', style: const TextStyle(fontWeight: FontWeight.w600)),
                       TextSpan(text: question),
                     ]),
                     style: t.bodyMedium?.copyWith(color: RC.ink),

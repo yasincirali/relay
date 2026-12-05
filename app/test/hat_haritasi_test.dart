@@ -54,6 +54,17 @@ void main() {
     expect(linesSummary(l), '1 iş seni bekliyor, 1 iş takıldı, 2 iş ilerliyor.');
   });
 
+  test('izin bekleyen thread en üstte, araç adıyla; tur bitince cevabını bekliyor', () {
+    final l = workLinesOf(snap(actors: [
+      Actor('claude-a', 'Claude a', 'agent', 'aktif', null, activity: const {'waiting': 'permission', 'waiting_tool': 'Bash'}),
+      Actor('claude-b', 'Claude b', 'agent', 'aktif', null, activity: const {'waiting': 'input'}),
+      Actor('claude-c', 'Claude c', 'agent', 'aktif', null, activity: const {'waiting': 'none', 'tool': 'Edit'}, activityAt: DateTime(2026, 12, 5)),
+    ]));
+    expect([for (final x in l) x.word], ['iznini bekliyor: Bash', 'cevabını bekliyor', 'yazıyor']);
+    expect(l.first.state, LineState.waiting);
+    expect(linesSummary(l), '2 iş seni bekliyor, 1 iş ilerliyor.');
+  });
+
   test('bağsız açık karar Onay durağında kendi hattı olur', () {
     final d = Decision(id: 'd1', question: 'Yayınlayalım mı?', recommendation: 'Evet', options: const [], status: 'open', version: 1);
     final l = workLinesOf(snap(decisions: [d]));

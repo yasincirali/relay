@@ -219,10 +219,15 @@ class _OfficeScreenState extends ConsumerState<OfficeScreen> with SingleTickerPr
           for (final a in s.actors)
             ListTile(
               minTileHeight: RS.minTouch,
-              leading: Icon(agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).icon,
-                  color: agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).color),
+              leading: a.waiting != null
+                  ? const Icon(Icons.front_hand_outlined, color: RC.amber)
+                  : Icon(agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).icon,
+                      color: agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).color),
               title: Text(a.name),
-              subtitle: Text(a.note ?? '${roleTr(a.role)} · ${agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).label}'),
+              subtitle: Text([
+                ?a.waitingLabel,
+                a.note ?? '${roleTr(a.role)} · ${agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).label}',
+              ].join(' · ')),
               onTap: () => showAgentSheet(context, s, a, st.events),
             ),
         ]),

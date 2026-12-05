@@ -66,6 +66,21 @@ public sealed partial class AcceptanceTests
         Assert.Equal("Ofis masalarını düzeltiyorum", act["note"]!.ToString());
         Assert.Null(act["prompt"]);
 
+        // Bekleme sinyali son aracı ve notu silmez; sonraki araç bildirimi beklemeyi kaldırır.
+        async Task<JsonNode> Act() => (await h.Client(owner).GetFromJsonAsync<JsonObject>($"/v1/projects/{p.ProjectId}/snapshot"))!
+            ["actors"]!.AsArray().Single(a => a!["actor_key"]!.ToString() == "claude-abc")!["activity"]!;
+        await Activity(new { waiting = "permission", waiting_tool = "Bash" });
+        act = await Act();
+        Assert.Equal("permission", act["waiting"]!.ToString());
+        Assert.Equal("Bash", act["waiting_tool"]!.ToString());
+        Assert.Equal("app/lib/x.dart", act["target"]!.ToString());
+        await Activity(new { waiting = "none" });
+        act = await Act();
+        Assert.Equal("none", act["waiting"]!.ToString());
+        Assert.Null(act["waiting_tool"]);
+        await Activity(new { tool = "Bash" });
+        Assert.Null((await Act())["waiting"]);
+
         Assert.Equal(HttpStatusCode.NoContent, (await h.Client(owner).PostAsync($"/v1/projects/{p.ProjectId}/clients/{c["id"]}/revoke", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsClient(client, slug, "pc3-" + slug)).StatusCode);
         Assert.Equal(1, Events());

@@ -114,16 +114,17 @@ List<WorkLine> workLinesOf(Snapshot s, {int doneLimit = 4}) {
     if (a.role == 'owner' || a.desk == null) continue;
     if (s.workItems.any((w) => linked.contains(w.id) && (w.holder ?? w.assignee) == a.key)) continue;
     final st = s.agentStates[a.key]?.state ?? 'unknown';
+    final waiting = a.waitingLabel;
     // Kanıtsız masa iş hattı değildir: sinyal yoksa "ilerliyor" denmez (Kanıt yoksa "bilinmiyor" kuralı).
-    if (st != 'active' && st != 'interrupted' && a.activityAt == null) continue;
+    if (st != 'active' && st != 'interrupted' && a.activityAt == null && waiting == null) continue;
     final target = a.activity['target'] as String?;
     lines.add(WorkLine(
       id: 'actor:${a.key}',
       title: a.note ?? a.name,
       subtitle: [if (a.note != null) a.name, if (target != null) target.split('/').last].join(' · '),
       stop: 0,
-      state: st == 'interrupted' ? LineState.stuck : LineState.active,
-      word: st == 'interrupted' ? 'durdu' : 'yazıyor',
+      state: waiting != null ? LineState.waiting : st == 'interrupted' ? LineState.stuck : LineState.active,
+      word: waiting ?? (st == 'interrupted' ? 'durdu' : 'yazıyor'),
       actorKey: a.key,
     ));
   }
