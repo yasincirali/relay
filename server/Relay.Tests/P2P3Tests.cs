@@ -90,6 +90,30 @@ public sealed partial class AcceptanceTests
     }
 
     [Fact]
+    public async Task Ajan_bekleyince_30_sn_sonra_bir_kez_bildirilir()
+    {
+        var owner = Guid.NewGuid();
+        var p = await h.NewProjectAsync(owner);
+        using var b = new Browser();
+        await h.Client(owner).PutAsJsonAsync($"/v1/me/projects/{p.ProjectId}/notifications",
+            new { device_id = "web-w", platform = "web", enabled = true, subscription = b.Subscription() });
+        await Notifier.RunOnceAsync(DateTimeOffset.UtcNow); // imleç kurulur
+        h.PushFake.Requests.Clear();
+        h.PushFake.Respond = _ => new HttpResponseMessage(HttpStatusCode.Created);
+        await h.ScalarAsync("""
+            insert into actors(workspace_id, project_id, actor_key, display_name, role, desk, activity, activity_at)
+            values ($1, $2, 'claude-w1', 'Claude w1', 'agent', 'aktif', '{"waiting":"permission","waiting_tool":"Bash"}', now() - interval '1 minute'),
+                   ($1, $2, 'claude-w2', 'Claude w2', 'agent', 'aktif', '{"waiting":"input"}', now())
+            returning 1
+            """, p.WorkspaceId, p.ProjectId);
+
+        Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow)); // w2 henüz 30 sn beklemedi
+        Assert.Equal("Bir ajan seni bekliyor", b.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString()); // ayrıntı gizli varsayılan
+        Assert.Equal(0, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow));      // aynı bekleme tekrar gitmez
+        Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow.AddMinutes(1))); // w2 artık bekliyor
+    }
+
+    [Fact]
     public async Task Bildirim_sessiz_saatte_gitmez_biten_abonelik_kapanir_yabanci_adres_reddedilir()
     {
         var owner = Guid.NewGuid();

@@ -71,7 +71,7 @@ class _ProjectMenu extends ConsumerWidget {
             minTileHeight: RS.minTouch,
             leading: const Icon(Icons.notifications_outlined),
             title: const Text('Bildirimler'),
-            subtitle: const Text('Karar ve demo; isteğe bağlı CI hatası'),
+            subtitle: const Text('Ajan ya da karar seni bekleyince, demo; isteğe bağlı CI hatası'),
             enabled: api != null && c?.projectId != null,
             onTap: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const NotificationSheet()),
           ),
@@ -213,7 +213,7 @@ class _NotificationSheetState extends ConsumerState<NotificationSheet> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Karar bekleyince'),
+              title: const Text('Ajan ya da karar seni bekleyince'),
               value: p.decisions,
               onChanged: _busy || !p.enabled ? null : (v) => _save(p.copyWith(decisions: v)),
             ),
