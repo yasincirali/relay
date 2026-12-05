@@ -9,6 +9,7 @@ import '../labels.dart';
 import '../theme.dart';
 import '../widgets/connect_sheet.dart';
 import '../widgets/desk_light.dart';
+import '../widgets/project_menu.dart';
 import '../widgets/office_stage.dart';
 
 /// Pano satırı: proje özeti + o projenin sunucu anlık görüntüsü (alınamadıysa null).
@@ -107,6 +108,19 @@ class BoardScreen extends ConsumerWidget {
             'Tüm uygulamalarda ajanlar, işler ve test edilebilir build\'ler.',
             style: t.bodyMedium?.copyWith(color: RC.textMuted),
           ),
+          // Proje ekle/kaldır/gizle Pano'nun kendisinde, etiketli (yasin 2026-12-05): menüde bulunmuyordu.
+          if (ref.watch(apiProvider) != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.tune_rounded),
+                label: const Text('Projeleri düzenle: ekle, gizle, kaldır'),
+                onPressed: () async {
+                  await showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const BoardProjectsSheet());
+                  ref.invalidate(boardProvider);
+                },
+              ),
+            ),
           const SizedBox(height: RS.lg),
           const PendingClientsBanner(),
           ...board.when(
