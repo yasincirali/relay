@@ -63,9 +63,12 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
 
             var pending = new List<Pending>();
             await using (var cmd = new NpgsqlCommand("""
-                select e.seq, e.type, coalesce(e.metadata->>'conclusion', '') <> 'success', d.id,
+                -- Hata: kırmızı CI ya da Apple'ın dış grup beta incelemesinde reddi (tur 8, 2026-12-06).
+                select e.seq, e.type, case when e.type = 'beta.group_ready' then coalesce(e.metadata->>'beta_review_state' = 'rejected', false)
+                                           else coalesce(e.metadata->>'conclusion', '') <> 'success' end, d.id,
                        -- TestFlight bildirimi hangi PR olduğunu söyler (tur 5): build'in commit'i birleşen PR'ın merge commit'i.
-                       coalesce(d.question, case when e.type = 'beta.group_ready' then 'TestFlight''ta: ' || (
+                       coalesce(d.question, case when e.type = 'beta.group_ready' then (case when e.metadata->>'beta_review_state' = 'rejected'
+                           then 'Apple reddetti: ' else 'TestFlight''ta: ' end) || (
                            select m.metadata->>'evidence_label' from event_log m
                            where m.project_id = e.project_id and m.type = 'pr.merged' and m.metadata->>'merge_commit_sha' = e.metadata->>'head_sha'
                            order by m.seq desc limit 1) end)
@@ -75,7 +78,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                   and e.type in ('owner.decision_requested', 'demo.ready', 'ci.completed', 'beta.group_ready')
                   -- TestFlight'ta (tur 4, 2026-12-06): yalnız Apple'ın kendi sözüyle ve test edilebilir an
                   -- (CI beyanı teste hazır değildir; dış grupta beta onayı gelmeden değil).
-                  and (e.type <> 'beta.group_ready' or e.source = 'apple' and (e.metadata->>'group_type' = 'internal' or e.metadata->>'beta_review_state' = 'approved'))
+                  and (e.type <> 'beta.group_ready' or e.source = 'apple' and (e.metadata->>'group_type' = 'internal' or e.metadata->>'beta_review_state' in ('approved', 'rejected')))
                 order by e.seq limit 200
                 """, conn, tx))
             {
@@ -97,7 +100,8 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                     var mine = pending.Where(p => p.Type switch
                     {
                         "owner.decision_requested" => s.Decisions,
-                        "demo.ready" or "beta.group_ready" => s.Demos,
+                        "demo.ready" => s.Demos,
+                        "beta.group_ready" => p.Failure ? s.Failures : s.Demos,
                         _ => s.Failures && p.Failure,
                     }).ToList();
                     if (mine.Count == 0 || InQuietHours(now, s.TimeZone, s.QuietStart, s.QuietEnd)) continue;
@@ -306,7 +310,8 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
         var parts = new List<string>();
         if (Count("owner.decision_requested") is var d and > 0) parts.Add($"{d} karar bekliyor");
         if (Count("demo.ready") is var m and > 0) parts.Add($"{m} demo hazır");
-        if (Count("beta.group_ready") is var tf and > 0) parts.Add($"{tf} build TestFlight'ta");
+        if (items.Count(i => i.Type == "beta.group_ready" && !i.Failure) is var tf and > 0) parts.Add($"{tf} build TestFlight'ta");
+        if (items.Count(i => i.Type == "beta.group_ready" && i.Failure) is var rj and > 0) parts.Add($"{rj} build Apple reddetti");
         if (Count("ci.completed") is var f and > 0) parts.Add($"{f} CI hatası");
         var summary = string.Join(" · ", parts);
         var single = items.Count == 1 ? items[0] : null;

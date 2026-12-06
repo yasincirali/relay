@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Relay.Api;
 using Relay.Api.Apple;
+using Relay.Api.Events;
 using Relay.Api.Notify;
 
 namespace Relay.Tests;
@@ -136,6 +137,33 @@ public sealed partial class AcceptanceTests
         Assert.Equal("Bugün 1 PR birleşti", b.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString());
         Assert.Equal(0, await Notifier.DigestAsync(DateTimeOffset.Parse("2026-11-20T19:30:00Z")));  // aynı gün ikinci kez yok
         Assert.Equal(0, await Notifier.DigestAsync(DateTimeOffset.Parse("2026-11-21T18:30:00Z")));  // ertesi gün biten yok
+    }
+
+    [Fact]
+    public async Task Apple_reddi_hata_tercihiyle_bildirilir_testflight_sayilmaz()
+    {
+        var owner = Guid.NewGuid();
+        var p = await h.NewProjectAsync(owner);
+        using var b = new Browser();
+        await h.Client(owner).PutAsJsonAsync($"/v1/me/projects/{p.ProjectId}/notifications",
+            new { device_id = "web-rj", platform = "web", enabled = true, failures = true, subscription = b.Subscription() });
+        await Notifier.RunOnceAsync(DateTimeOffset.UtcNow); // imleç kurulur
+        h.PushFake.Respond = _ => new HttpResponseMessage(HttpStatusCode.Created);
+        h.PushFake.Requests.Clear();
+        // Apple doğrulayıcısının yazacağı olay (kaynak apple, dış grup, beta incelemesi reddedildi).
+        await using (var conn = await h.Db.OpenConnectionAsync())
+        await using (var tx = await conn.BeginTransactionAsync())
+        {
+            await using var q = new Npgsql.NpgsqlCommand("select id from integrations where workspace_id = $1 limit 1", conn, tx);
+            q.Parameters.AddWithValue(p.WorkspaceId);
+            var integration = (Guid)(await q.ExecuteScalarAsync())!;
+            var meta = new JsonObject { ["head_sha"] = "rj-" + p.ProjectId.ToString("N")[..6], ["group_name"] = "Dış", ["group_type"] = "external", ["beta_review_state"] = "rejected" };
+            await EventAppender.AppendAsync(conn, tx, new IngestScope(p.WorkspaceId, p.ProjectId, integration),
+                new EventInput(1, "apple", "apple:rj:" + p.ProjectId, "beta.group_ready", DateTimeOffset.UtcNow, Metadata: meta), default);
+            await tx.CommitAsync();
+        }
+        Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow));
+        Assert.Equal("1 build Apple reddetti", b.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString());
     }
 
     [Fact]
