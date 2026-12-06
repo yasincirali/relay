@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:relay/data/lines.dart';
 import 'package:relay/data/models.dart';
+import 'package:relay/screens/board_screen.dart';
 import 'package:relay/widgets/line_map.dart';
 
 /// Hat haritası (2026-12-04): durak yalnız kanıtla ilerler; sıra seni bekleyen, takılan, çalışan, biten.
@@ -72,6 +73,16 @@ void main() {
     expect(a.waitedFor(at.add(const Duration(minutes: 12))), '12 dk');
     expect(a.waitedFor(at.add(const Duration(minutes: 130))), '2 sa');
     expect(Actor('b', 'b', 'agent', 'aktif', null, activityAt: at).waitedFor(at.add(const Duration(hours: 1))), isNull);
+  });
+
+  test('Pano: üzerinde çalışılan uygulama yalnız kanıtla, sinyalsiz masa sakin', () {
+    final now = DateTime(2026, 12, 6, 17);
+    Actor a(String k, {Map<String, dynamic> act = const {}, DateTime? at}) => Actor(k, k, 'agent', 'aktif', null, activity: act, activityAt: at);
+    expect(isWorkedOn(snap(actors: [a('x'), Actor('o', 'o', 'owner', 'onay', null, activityAt: now)]), now), isFalse);
+    expect(isWorkedOn(snap(actors: [a('x', at: now.subtract(const Duration(hours: 2)))]), now), isFalse);
+    expect(isWorkedOn(snap(actors: [a('x', at: now.subtract(const Duration(minutes: 5)))]), now), isTrue);
+    expect(isWorkedOn(snap(actors: [a('x', act: const {'waiting': 'input'}, at: now.subtract(const Duration(hours: 3)))]), now), isTrue);
+    expect(isWorkedOn(null, now), isFalse);
   });
 
   test('bağsız açık karar Onay durağında kendi hattı olur', () {

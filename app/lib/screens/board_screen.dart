@@ -42,6 +42,24 @@ final boardProvider = FutureProvider<List<BoardEntry>>((ref) async {
 });
 
 /// Sayımlar tek yerde: kart ve üst şerit aynı tanımı kullanır.
+/// Şu an üzerinde çalışılıyor mu (yasin 2026-12-06: "aktif üstünde çalışılan uygulamaları görebilmeliyim").
+/// Kanıt: çalışan/bekleyen ajan, son 20 dk'da bir araç sinyali ya da açık karar. Sinyal yoksa "sakin".
+List<Actor> workingActors(Snapshot s, DateTime now) => [
+      for (final a in s.actors)
+        if (a.role != 'owner' &&
+            (a.waiting != null ||
+                s.agentStates[a.key]?.state == 'active' ||
+                (a.activityAt != null && now.difference(a.activityAt!) < const Duration(minutes: 20))))
+          a,
+    ];
+
+bool isWorkedOn(Snapshot? s, DateTime now) => s != null && (workingActors(s, now).isNotEmpty || s.openDecision != null);
+
+/// Projenin son hareketi: en yeni ajan sinyali ya da olay.
+DateTime? lastMove(Snapshot? s) => s == null
+    ? null
+    : [?s.lastVerifiedAt, for (final a in s.actors) ?a.activityAt].fold<DateTime?>(null, (m, t) => m == null || t.isAfter(m) ? t : m);
+
 class BoardCounts {
   BoardCounts(Snapshot s)
     : working = s.agentStates.values.where((a) => a.state == 'active').length,
@@ -146,6 +164,10 @@ class BoardScreen extends ConsumerWidget {
               ];
               int sum(int Function(BoardCounts) f) =>
                   counts.fold(0, (a, c) => a + f(c));
+              final now = DateTime.now();
+              final active = [for (final e in list) if (isWorkedOn(e.snap, now)) e]
+                ..sort((a, b) => (lastMove(b.snap) ?? DateTime(0)).compareTo(lastMove(a.snap) ?? DateTime(0)));
+              final quiet = [for (final e in list) if (!isWorkedOn(e.snap, now)) e];
               return [
                 for (final e in list)
                   if (e.snap?.openDecision case final d?) ...[
@@ -176,6 +198,11 @@ class BoardScreen extends ConsumerWidget {
                       RC.amber,
                     ),
                     _Stat(
+                      Icons.apps_rounded,
+                      '${active.length} uygulamada çalışılıyor',
+                      RC.mint,
+                    ),
+                    _Stat(
                       Icons.play_circle_outline_rounded,
                       '${sum((c) => c.working)} ajan çalışıyor',
                       RC.mint,
@@ -193,9 +220,29 @@ class BoardScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: RS.lg),
-                for (final e in list) ...[
+                // Üzerinde çalışılan uygulamalar tam kartla, en son hareket eden üstte; sakin olanlar tek satırda altta.
+                for (final e in active) ...[
                   _ProjectCard(entry: e, onOpen: () => onOpenProject(e.id)),
                   const SizedBox(height: RS.md),
+                ],
+                if (active.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: RS.md),
+                    child: Text('Şu an üzerinde çalışılan uygulama yok. Bir thread araç kullanınca burada görünür.',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: RC.textMuted)),
+                  ),
+                if (quiet.isNotEmpty) ...[
+                  Text('Sakin', style: Theme.of(context).textTheme.titleSmall),
+                  for (final e in quiet)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      minTileHeight: 48,
+                      leading: const Icon(Icons.bedtime_outlined, color: RC.textMuted),
+                      title: Text(e.name),
+                      subtitle: Text(e.snap == null ? 'Durumu alınamadı' : 'Son hareket ${ago(lastMove(e.snap), now)}'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => onOpenProject(e.id),
+                    ),
                 ],
               ];
             },
