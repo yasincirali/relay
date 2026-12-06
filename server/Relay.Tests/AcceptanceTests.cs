@@ -180,6 +180,9 @@ public sealed partial class AcceptanceTests(TestHost h)
         var rel = (await Snapshot(owner, p.ProjectId))["state"]!["releases"]!.AsObject();
         Assert.Equal("pr:231", rel["mergesha"]!["pr"]!.ToString());
         Assert.Null(rel["buildsha"]!["pr"]);
+        var pr = (await Snapshot(owner, p.ProjectId))["state"]!["prs"]!["pr:231"]!;
+        Assert.Equal("merged", pr["state"]!.ToString());
+        Assert.Equal(DateTimeOffset.Parse("2026-12-02T08:00:00Z"), DateTimeOffset.Parse(pr["merged_at"]!.ToString()));
     }
 
     [Fact]

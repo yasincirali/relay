@@ -85,6 +85,18 @@ void main() {
     expect(isWorkedOn(null, now), isFalse);
   });
 
+  test('bugün biten: yalnız bugün birleşen ve anı olan PR, en yeni önce', () {
+    final now = DateTime(2026, 12, 6, 17);
+    final l = mergedToday(snap(prs: {
+      'pr:1': {'state': 'merged', 'merged_at': DateTime(2026, 12, 6, 9).toUtc().toIso8601String()},
+      'pr:2': {'state': 'merged', 'merged_at': DateTime(2026, 12, 6, 15).toUtc().toIso8601String()},
+      'pr:3': {'state': 'merged', 'merged_at': DateTime(2026, 12, 5, 23).toUtc().toIso8601String()},
+      'pr:4': {'state': 'merged'},
+      'pr:5': {'state': 'open'},
+    }, evidence: {'pr:2': Evidence('pr:2', 'pr', 'PR #2 · Ofis', null)}), now);
+    expect(l, ['PR #2 · Ofis', 'pr:1']);
+  });
+
   test('bağsız açık karar Onay durağında kendi hattı olur', () {
     final d = Decision(id: 'd1', question: 'Yayınlayalım mı?', recommendation: 'Evet', options: const [], status: 'open', version: 1);
     final l = workLinesOf(snap(decisions: [d]));
