@@ -65,6 +65,15 @@ void main() {
     expect(linesSummary(l), '2 iş seni bekliyor, 1 iş ilerliyor.');
   });
 
+  test('bekleme süresi: bir dakikadan kısa yazılmaz, sonra dk ve sa', () {
+    final at = DateTime(2026, 12, 6, 6);
+    final a = Actor('claude-a', 'Claude a', 'agent', 'aktif', null, activity: const {'waiting': 'input'}, activityAt: at);
+    expect(a.waitedFor(at.add(const Duration(seconds: 40))), isNull);
+    expect(a.waitedFor(at.add(const Duration(minutes: 12))), '12 dk');
+    expect(a.waitedFor(at.add(const Duration(minutes: 130))), '2 sa');
+    expect(Actor('b', 'b', 'agent', 'aktif', null, activityAt: at).waitedFor(at.add(const Duration(hours: 1))), isNull);
+  });
+
   test('bağsız açık karar Onay durağında kendi hattı olur', () {
     final d = Decision(id: 'd1', question: 'Yayınlayalım mı?', recommendation: 'Evet', options: const [], status: 'open', version: 1);
     final l = workLinesOf(snap(decisions: [d]));

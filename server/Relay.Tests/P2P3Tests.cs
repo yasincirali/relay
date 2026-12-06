@@ -90,6 +90,30 @@ public sealed partial class AcceptanceTests
     }
 
     [Fact]
+    public async Task Ajan_bekleyince_30_sn_sonra_bir_kez_bildirilir()
+    {
+        var owner = Guid.NewGuid();
+        var p = await h.NewProjectAsync(owner);
+        using var b = new Browser();
+        await h.Client(owner).PutAsJsonAsync($"/v1/me/projects/{p.ProjectId}/notifications",
+            new { device_id = "web-w", platform = "web", enabled = true, subscription = b.Subscription() });
+        await Notifier.RunOnceAsync(DateTimeOffset.UtcNow); // imleç kurulur
+        h.PushFake.Requests.Clear();
+        h.PushFake.Respond = _ => new HttpResponseMessage(HttpStatusCode.Created);
+        await h.ScalarAsync("""
+            insert into actors(workspace_id, project_id, actor_key, display_name, role, desk, activity, activity_at)
+            values ($1, $2, 'claude-w1', 'Claude w1', 'agent', 'aktif', '{"waiting":"permission","waiting_tool":"Bash"}', now() - interval '1 minute'),
+                   ($1, $2, 'claude-w2', 'Claude w2', 'agent', 'aktif', '{"waiting":"input"}', now())
+            returning 1
+            """, p.WorkspaceId, p.ProjectId);
+
+        Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow)); // w2 henüz 30 sn beklemedi
+        Assert.Equal("Bir ajan seni bekliyor", b.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString()); // ayrıntı gizli varsayılan
+        Assert.Equal(0, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow));      // aynı bekleme tekrar gitmez
+        Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow.AddMinutes(1))); // w2 artık bekliyor
+    }
+
+    [Fact]
     public async Task Bildirim_sessiz_saatte_gitmez_biten_abonelik_kapanir_yabanci_adres_reddedilir()
     {
         var owner = Guid.NewGuid();
@@ -132,6 +156,11 @@ public sealed partial class AcceptanceTests
         var app = "app-" + Guid.NewGuid().ToString("N")[..6];
         await h.ScalarAsync("with u as (update projects set apple_app_id = $1, apple_beta_group_id = 'grp1' where id = $2 returning 1) select count(*) from u", app, p.ProjectId);
         var (inst, repo) = await SourceIds(p);
+        using var browser = new Browser();
+        await h.Client(owner).PutAsJsonAsync($"/v1/me/projects/{p.ProjectId}/notifications",
+            new { device_id = "web-tf", platform = "web", enabled = true, subscription = browser.Subscription() });
+        await Notifier.RunOnceAsync(DateTimeOffset.UtcNow); // imleç kurulur
+        h.PushFake.Respond = _ => new HttpResponseMessage(HttpStatusCode.Created);
         var sha = "sha-" + app;
         var run = new JsonObject
         {
@@ -155,6 +184,7 @@ public sealed partial class AcceptanceTests
         var chain = (await Snapshot(owner, p.ProjectId))["state"]!["releases"]![sha]!;
         Assert.True(chain["ready_for_test"]!.GetValue<bool>());
         Assert.False(chain["apple_verified"]!.GetValue<bool>());
+        Assert.Equal(0, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow)); // CI'ın "TestFlight'ta" beyanı bildirim değildir
 
         string state = "PROCESSING";
         h.AppleFake.Requests.Clear();
@@ -186,6 +216,9 @@ public sealed partial class AcceptanceTests
 
         state = "VALID";
         await Apple.RunOnceAsync();
+        h.PushFake.Requests.Clear();
+        Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow));
+        Assert.Equal("1 build TestFlight'ta", browser.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString());
         chain = (await Snapshot(owner, p.ProjectId))["state"]!["releases"]![sha]!;
         Assert.True(chain["ready_for_test"]!.GetValue<bool>());
         Assert.True(chain["apple_verified"]!.GetValue<bool>());

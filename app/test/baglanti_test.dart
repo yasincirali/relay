@@ -78,7 +78,7 @@ void main() {
     expect(find.textContaining('Yerel uygulama bildirimi Apple anahtarından sonra'), findsOneWidget);
     final main = t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Bu cihazda bildirim'));
     expect(main.onChanged, isNull); // izin isteyecek bir yol yok
-    expect(t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Karar bekleyince')).value, isTrue);
+    expect(t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Ajan ya da karar seni bekleyince')).value, isTrue);
     expect(t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'CI hatasında')).value, isFalse);
     expect(t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Kilit ekranında ayrıntıyı gizle')).value, isTrue);
     expect(calls.where((c) => c.startsWith('PUT')), isEmpty);

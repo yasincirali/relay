@@ -305,7 +305,7 @@ public static class Bridge
 
         // Bekleme sinyali (2026-12-05) son aracı ve notu silmez, üstüne yazılır; sonraki araç bildirimi onu temizler.
         await using (var up = new NpgsqlCommand("""
-            update actors set activity = case when @a::jsonb ? 'waiting' then (coalesce(activity, '{}'::jsonb) - 'waiting_tool') || @a::jsonb
+            update actors set activity = case when @a::jsonb ? 'waiting' then (coalesce(activity, '{}'::jsonb) - 'waiting_tool' - 'notified') || @a::jsonb
                                               when @a::jsonb ? 'note' or activity is null then @a::jsonb
                                               else @a::jsonb || jsonb_build_object('note', activity->'note') end,
                               activity_at = now()

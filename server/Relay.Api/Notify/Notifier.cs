@@ -67,7 +67,10 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                 from event_log e
                 left join decisions d on d.project_id = e.project_id and d.requested_seq = e.seq
                 where e.project_id = @p and e.seq > @c
-                  and e.type in ('owner.decision_requested', 'demo.ready', 'ci.completed')
+                  and e.type in ('owner.decision_requested', 'demo.ready', 'ci.completed', 'beta.group_ready')
+                  -- TestFlight'ta (tur 4, 2026-12-06): yalnız Apple'ın kendi sözüyle ve test edilebilir an
+                  -- (CI beyanı teste hazır değildir; dış grupta beta onayı gelmeden değil).
+                  and (e.type <> 'beta.group_ready' or e.source = 'apple' and (e.metadata->>'group_type' = 'internal' or e.metadata->>'beta_review_state' = 'approved'))
                 order by e.seq limit 200
                 """, conn, tx))
             {
@@ -83,49 +86,113 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                 : Math.Max(Math.Max(cursor.Value, lastSeq), pending.Count > 0 ? pending[^1].Seq : 0);
             if (pending.Count > 0)
             {
-                var subs = new List<Sub>();
-                await using (var cmd = new NpgsqlCommand("""
-                    select s.id, s.user_id, s.push_token, s.notify_decisions, s.notify_demos, s.notify_failures,
-                           s.quiet_start, s.quiet_end, s.time_zone, s.hide_details
-                    from device_subscriptions s
-                    join projects p on p.id = s.project_id
-                    join memberships m on m.workspace_id = p.workspace_id and m.user_id = s.user_id
-                    where s.project_id = @p and s.enabled and s.push_token is not null
-                    """, conn, tx))
-                {
-                    cmd.Parameters.AddWithValue("p", projectId);
-                    await using var r = await cmd.ExecuteReaderAsync(ct);
-                    while (await r.ReadAsync(ct))
-                        subs.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5),
-                            r.IsDBNull(6) ? null : TimeOnly.FromTimeSpan(r.GetTimeSpan(6)),
-                            r.IsDBNull(7) ? null : TimeOnly.FromTimeSpan(r.GetTimeSpan(7)), r.GetString(8), r.GetBoolean(9)));
-                }
+                var subs = await SubsAsync(conn, tx, projectId, ct);
                 foreach (var s in subs)
                 {
                     var mine = pending.Where(p => p.Type switch
                     {
                         "owner.decision_requested" => s.Decisions,
-                        "demo.ready" => s.Demos,
+                        "demo.ready" or "beta.group_ready" => s.Demos,
                         _ => s.Failures && p.Failure,
                     }).ToList();
                     if (mine.Count == 0 || InQuietHours(now, s.TimeZone, s.QuietStart, s.QuietEnd)) continue;
-                    var error = await SendAsync(s, projectId, name, mine, ct);
-                    await using var up = new NpgsqlCommand(error == "gone"
-                        ? "update device_subscriptions set enabled = false, push_token = null, last_error = 'abonelik bitti', updated_at = now() where id = @id"
-                        : "update device_subscriptions set last_error = @e, updated_at = now() where id = @id", conn, tx);
-                    up.Parameters.AddWithValue("id", s.Id);
-                    up.Parameters.AddWithValue("e", (object?)error ?? DBNull.Value);
-                    await up.ExecuteNonQueryAsync(ct);
-                    if (error is null) sent++;
+                    if (await DeliverAsync(conn, tx, s, projectId, Compose(projectId, name, mine, s.HideDetails), ct)) sent++;
                 }
             }
             await SetCursorAsync(conn, tx, projectId, newCursor, ct);
             await tx.CommitAsync(ct);
         }
-        return sent;
+        return sent + await WaitingAsync(conn, now, ct);
     }
 
-    async Task<string?> SendAsync(Sub s, Guid projectId, string projectName, List<Pending> items, CancellationToken ct)
+    static async Task<List<Sub>> SubsAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid projectId, CancellationToken ct)
+    {
+        var subs = new List<Sub>();
+        await using var cmd = new NpgsqlCommand("""
+            select s.id, s.user_id, s.push_token, s.notify_decisions, s.notify_demos, s.notify_failures,
+                   s.quiet_start, s.quiet_end, s.time_zone, s.hide_details
+            from device_subscriptions s
+            join projects p on p.id = s.project_id
+            join memberships m on m.workspace_id = p.workspace_id and m.user_id = s.user_id
+            where s.project_id = @p and s.enabled and s.push_token is not null
+            """, conn, tx);
+        cmd.Parameters.AddWithValue("p", projectId);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            subs.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5),
+                r.IsDBNull(6) ? null : TimeOnly.FromTimeSpan(r.GetTimeSpan(6)),
+                r.IsDBNull(7) ? null : TimeOnly.FromTimeSpan(r.GetTimeSpan(7)), r.GetString(8), r.GetBoolean(9)));
+        return subs;
+    }
+
+    /// <summary>Gönderir, sonucu aboneliğe yazar; biten abonelik kapanır.</summary>
+    async Task<bool> DeliverAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Sub s, Guid projectId, object payload, CancellationToken ct)
+    {
+        var error = await SendAsync(s, projectId, payload, ct);
+        await using var up = new NpgsqlCommand(error == "gone"
+            ? "update device_subscriptions set enabled = false, push_token = null, last_error = 'abonelik bitti', updated_at = now() where id = @id"
+            : "update device_subscriptions set last_error = @e, updated_at = now() where id = @id", conn, tx);
+        up.Parameters.AddWithValue("id", s.Id);
+        up.Parameters.AddWithValue("e", (object?)error ?? DBNull.Value);
+        await up.ExecuteNonQueryAsync(ct);
+        return error is null;
+    }
+
+    public static readonly TimeSpan WaitingDelay = TimeSpan.FromSeconds(30);
+
+    /// <summary>Ajan seni bekliyor (2026-12-06, tur 2): bekleme olay değil actors.activity'deki canlı durumdur.
+    /// 30 sn sürerse (hemen cevap verdiysen bildirim gelmez) "kararlar" tercihi açık aboneye bir kez gider. 'notified'
+    /// işaretini köprü bir sonraki bekleme ya da araç sinyalinde siler.</summary>
+    async Task<int> WaitingAsync(NpgsqlConnection conn, DateTimeOffset now, CancellationToken ct)
+    {
+        var rows = new List<(Guid Project, string Name, string Key, string Actor, string Waiting, string? Tool, DateTime At)>();
+        await using (var cmd = new NpgsqlCommand("""
+            select a.project_id, p.name, a.actor_key, a.display_name, a.activity->>'waiting', a.activity->>'waiting_tool', a.activity_at
+            from actors a join projects p on p.id = a.project_id
+            where a.activity->>'waiting' in ('permission', 'input') and not a.activity ? 'notified' and a.activity_at < @t
+              and exists (select 1 from device_subscriptions s where s.project_id = a.project_id and s.enabled and s.push_token is not null)
+            limit 50
+            """, conn))
+        {
+            cmd.Parameters.AddWithValue("t", now.UtcDateTime - WaitingDelay);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+                rows.Add((r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.GetDateTime(6)));
+        }
+        var sent = 0;
+        foreach (var w in rows)
+        {
+            await using var tx = await conn.BeginTransactionAsync(ct);
+            // İşaret önce: aynı bekleme iki kez bildirilmez; arada yeni sinyal geldiyse (activity_at değişti) satır atlanır.
+            await using (var mark = new NpgsqlCommand("""
+                update actors set activity = activity || '{"notified":"1"}'::jsonb
+                where project_id = @p and actor_key = @k and activity_at = @at and not activity ? 'notified'
+                """, conn, tx))
+            {
+                mark.Parameters.AddWithValue("p", w.Project);
+                mark.Parameters.AddWithValue("k", w.Key);
+                mark.Parameters.AddWithValue("at", w.At);
+                if (await mark.ExecuteNonQueryAsync(ct) == 0) { await tx.RollbackAsync(ct); continue; }
+            }
+            var word = w.Waiting == "permission" ? (w.Tool is { } t ? $"iznini bekliyor: {t}" : "iznini bekliyor") : "cevabını bekliyor";
+            foreach (var s in await SubsAsync(conn, tx, w.Project, ct))
+            {
+                if (!s.Decisions || InQuietHours(now, s.TimeZone, s.QuietStart, s.QuietEnd)) continue;
+                // Ajan adı güvenilmeyen içerik değil (köprünün ürettiği anahtar/ad); gizlilik açıksa yine de yazılmaz.
+                var payload = new
+                {
+                    title = s.HideDetails ? "Relay" : w.Name,
+                    body = s.HideDetails ? "Bir ajan seni bekliyor" : $"{w.Actor} {word}",
+                    url = $"./?project={w.Project}",
+                    tag = "relay-w-" + w.Project.ToString("N")[..12] + "-" + w.Key,
+                };
+                if (await DeliverAsync(conn, tx, s, w.Project, payload, ct)) sent++;
+            }
+            await tx.CommitAsync(ct);
+        }
+        return sent;
+    }
+    async Task<string?> SendAsync(Sub s, Guid projectId, object payload, CancellationToken ct)
     {
         PushSubscription sub;
         try
@@ -135,7 +202,6 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
         }
         catch (Exception) { return "gone"; }
 
-        var payload = Compose(projectId, projectName, items, s.HideDetails);
         try
         {
             using var req = Push!.BuildRequest(sub, payload, "p" + projectId.ToString("N")[..20], TimeSpan.FromHours(12));
@@ -155,6 +221,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
         var parts = new List<string>();
         if (Count("owner.decision_requested") is var d and > 0) parts.Add($"{d} karar bekliyor");
         if (Count("demo.ready") is var m and > 0) parts.Add($"{m} demo hazır");
+        if (Count("beta.group_ready") is var tf and > 0) parts.Add($"{tf} build TestFlight'ta");
         if (Count("ci.completed") is var f and > 0) parts.Add($"{f} CI hatası");
         var summary = string.Join(" · ", parts);
         var single = items.Count == 1 ? items[0] : null;
