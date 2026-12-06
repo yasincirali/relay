@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/connection.dart';
+import '../data/lines.dart';
 import '../data/models.dart';
 import '../data/sync.dart';
 import '../data/source.dart';
@@ -208,6 +209,11 @@ class BoardScreen extends ConsumerWidget {
                       RC.mint,
                     ),
                     _Stat(
+                      Icons.merge_rounded,
+                      '${list.fold(0, (n, e) => n + (e.snap == null ? 0 : mergedToday(e.snap!, now).length))} PR bugün birleşti',
+                      RC.lavender,
+                    ),
+                    _Stat(
                       Icons.call_split_rounded,
                       '${sum((c) => c.pushed)} push\'landı',
                       RC.lavender,
@@ -378,6 +384,17 @@ class _ProjectCard extends StatelessWidget {
               OfficeStage(snapshot: s, onActorTap: (_) => onOpen()),
               const SizedBox(height: RS.md),
               _Flow(BoardCounts(s)),
+              if (mergedToday(s, DateTime.now()) case final done when done.isNotEmpty) ...[
+                const SizedBox(height: RS.sm),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Icon(Icons.check_circle_outline_rounded, size: 20, color: RC.mint),
+                  const SizedBox(width: RS.sm),
+                  Expanded(
+                    child: Text('Bugün biten: ${done.take(3).join(', ')}${done.length > 3 ? ' ve ${done.length - 3} PR daha' : ''}',
+                        style: t.bodyMedium),
+                  ),
+                ]),
+              ],
               const SizedBox(height: RS.md),
               Text('Ajanlar', style: t.titleSmall),
               for (final a in s.actors.where((a) => a.role != 'owner'))

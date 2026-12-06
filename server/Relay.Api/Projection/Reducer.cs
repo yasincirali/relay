@@ -46,6 +46,8 @@ public sealed class PrState
     public string? MergeSha { get; set; }
     public string State { get; set; } = "open";
     public string? WorkItemId { get; set; }
+    /// <summary>"Bugün ne bitti" (tur 6, 2026-12-06): GitHub'ın birleştirme anı; eski projection'da yok, bilinmiyor kalır.</summary>
+    public DateTimeOffset? MergedAt { get; set; }
 }
 
 public sealed class ReleaseChain
@@ -183,6 +185,7 @@ public static class Reducer
                     if (!s.Prs.TryGetValue(pm, out var pr)) s.Prs[pm] = pr = new PrState();
                     pr.State = "merged";
                     pr.MergeSha = M("merge_commit_sha");
+                    pr.MergedAt = e.OccurredAt;
                     if (pr.MergeSha is { } ms) Chain(ms).Pr = pm;
                 }
                 break;

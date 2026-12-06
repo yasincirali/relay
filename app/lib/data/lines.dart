@@ -139,6 +139,22 @@ List<WorkLine> workLinesOf(Snapshot s, {int doneLimit = 4}) {
   return [...lines, ...done.take(doneLimit).map((d) => d.$2)];
 }
 
+/// Bugün birleşen PR'lar (tur 6, 2026-12-06: "ajan neyi bitirdi"), en yeni önce: "PR #12 · Başlık".
+/// Kanıt GitHub'ın birleştirme anı; anı olmayan (eski) kayıt sayılmaz.
+List<String> mergedToday(Snapshot s, DateTime now) {
+  final prs = ((s.raw['state'] as Map?)?['prs'] as Map?)?.cast<String, dynamic>() ?? const {};
+  final today = <(DateTime, String)>[];
+  for (final e in prs.entries) {
+    final pr = (e.value as Map).cast<String, dynamic>();
+    final at = pr['state'] == 'merged' ? DateTime.tryParse(pr['merged_at'] as String? ?? '')?.toLocal() : null;
+    if (at != null && at.year == now.year && at.month == now.month && at.day == now.day) {
+      today.add((at, s.evidence[e.key]?.label ?? e.key));
+    }
+  }
+  today.sort((a, b) => b.$1.compareTo(a.$1));
+  return [for (final t in today) t.$2];
+}
+
 /// Ekranın başındaki tek cümle (kural: önce cümle, sonra sayı).
 String linesSummary(List<WorkLine> lines) {
   int n(LineState st) => lines.where((l) => l.state == st).length;
