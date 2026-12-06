@@ -442,7 +442,7 @@ void showAgentSheet(BuildContext context, Snapshot s, Actor a, List<RelayEvent> 
             if (last?.evidenceRef != null)
               _row(t, Icons.link_rounded, RC.textMuted, 'Kanıt', s.evidence[last!.evidenceRef]?.label ?? last.evidenceRef!),
             // Canlı iş: thread'in kendi notu, son aracı ve son commit'i (konuşma metni gelmez).
-            if (a.waitingLabel != null) _row(t, Icons.front_hand_outlined, RC.amber, 'Senden', "Thread ${a.waitingLabel}. Cevabı thread'in kendisinde verirsin."),
+            if (a.waitingLabel != null) _row(t, Icons.front_hand_outlined, RC.amber, 'Senden', "Thread ${a.waitingLong}. Cevabı thread'in kendisinde verirsin."),
             if (a.note != null) _row(t, Icons.chat_bubble_outline_rounded, RC.mint, 'Şu an', a.note!),
             if (a.activity['tool'] != null)
               _row(t, Icons.build_outlined, RC.textMuted, 'Son adım',

@@ -153,11 +153,14 @@ class BoardScreen extends ConsumerWidget {
                     const SizedBox(height: RS.sm),
                   ],
                 // Bekleyen thread'ler karar şeridiyle aynı dilde, en üstte (tur 1, 2026-12-05): en değerli sinyal.
-                for (final e in list)
-                  for (final a in e.snap?.actors.where((a) => a.waiting != null) ?? const <Actor>[]) ...[
+                // En uzun bekleyen en üstte (tur 3).
+                for (final (e, a) in [
+                  for (final e in list)
+                    for (final a in e.snap?.actors.where((a) => a.waiting != null) ?? const <Actor>[]) (e, a)
+                ]..sort((x, y) => (x.$2.activityAt ?? DateTime(9999)).compareTo(y.$2.activityAt ?? DateTime(9999)))) ...[
                     _DecisionStrip(
                       project: e.name,
-                      title: '${a.name} ${a.waitingLabel}',
+                      title: '${a.name} ${a.waitingLong}',
                       question: a.note ?? (a.activity['target'] as String?) ?? 'Cevabı thread\'in kendisinde verirsin.',
                       onTap: () => onOpenProject(e.id),
                     ),

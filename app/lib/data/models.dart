@@ -25,6 +25,17 @@ class Actor {
         'input' => 'cevabını bekliyor',
         _ => null,
       };
+
+  /// Bekleme ne kadar sürdü (tur 3, 2026-12-06): "12 dk", "2 sa". Bir dakikadan kısa ya da zaman yoksa null;
+  /// bekleme sinyali activity_at'i yazar, sonraki araç sinyali beklemeyi kaldırır, yani süre beklemenin kendisidir.
+  String? waitedFor([DateTime? now]) {
+    if (waiting == null || activityAt == null) return null;
+    final m = (now ?? DateTime.now()).difference(activityAt!).inMinutes;
+    return m < 1 ? null : m < 60 ? '$m dk' : '${m ~/ 60} sa';
+  }
+
+  /// Etiket + süre: "iznini bekliyor: Bash · 12 dk".
+  String? get waitingLong => waitingLabel == null ? null : [waitingLabel!, ?waitedFor()].join(' · ');
   factory Actor.fromJson(Json j) => Actor(j['actor_key'], j['display_name'], j['role'], j['desk'], j['silhouette'],
       activity: (j['activity'] as Map?)?.cast<String, dynamic>() ?? const {},
       activityAt: _date(j['activity_at']),

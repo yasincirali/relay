@@ -225,7 +225,7 @@ class _OfficeScreenState extends ConsumerState<OfficeScreen> with SingleTickerPr
                       color: agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).color),
               title: Text(a.name),
               subtitle: Text([
-                ?a.waitingLabel,
+                ?a.waitingLong,
                 a.note ?? '${roleTr(a.role)} · ${agentLook((s.agentStates[a.key] ?? AgentState.unknown).state).label}',
               ].join(' · ')),
               onTap: () => showAgentSheet(context, s, a, st.events),

@@ -114,7 +114,7 @@ List<WorkLine> workLinesOf(Snapshot s, {int doneLimit = 4}) {
     if (a.role == 'owner' || a.desk == null) continue;
     if (s.workItems.any((w) => linked.contains(w.id) && (w.holder ?? w.assignee) == a.key)) continue;
     final st = s.agentStates[a.key]?.state ?? 'unknown';
-    final waiting = a.waitingLabel;
+    final waiting = a.waitingLong;
     // Kanıtsız masa iş hattı değildir: sinyal yoksa "ilerliyor" denmez (Kanıt yoksa "bilinmiyor" kuralı).
     if (st != 'active' && st != 'interrupted' && a.activityAt == null && waiting == null) continue;
     final target = a.activity['target'] as String?;
