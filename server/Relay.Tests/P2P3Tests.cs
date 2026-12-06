@@ -156,6 +156,11 @@ public sealed partial class AcceptanceTests
         var app = "app-" + Guid.NewGuid().ToString("N")[..6];
         await h.ScalarAsync("with u as (update projects set apple_app_id = $1, apple_beta_group_id = 'grp1' where id = $2 returning 1) select count(*) from u", app, p.ProjectId);
         var (inst, repo) = await SourceIds(p);
+        using var browser = new Browser();
+        await h.Client(owner).PutAsJsonAsync($"/v1/me/projects/{p.ProjectId}/notifications",
+            new { device_id = "web-tf", platform = "web", enabled = true, subscription = browser.Subscription() });
+        await Notifier.RunOnceAsync(DateTimeOffset.UtcNow); // imleç kurulur
+        h.PushFake.Respond = _ => new HttpResponseMessage(HttpStatusCode.Created);
         var sha = "sha-" + app;
         var run = new JsonObject
         {
@@ -179,6 +184,7 @@ public sealed partial class AcceptanceTests
         var chain = (await Snapshot(owner, p.ProjectId))["state"]!["releases"]![sha]!;
         Assert.True(chain["ready_for_test"]!.GetValue<bool>());
         Assert.False(chain["apple_verified"]!.GetValue<bool>());
+        Assert.Equal(0, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow)); // CI'ın "TestFlight'ta" beyanı bildirim değildir
 
         string state = "PROCESSING";
         h.AppleFake.Requests.Clear();
@@ -210,6 +216,9 @@ public sealed partial class AcceptanceTests
 
         state = "VALID";
         await Apple.RunOnceAsync();
+        h.PushFake.Requests.Clear();
+        Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow));
+        Assert.Equal("1 build TestFlight'ta", browser.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString());
         chain = (await Snapshot(owner, p.ProjectId))["state"]!["releases"]![sha]!;
         Assert.True(chain["ready_for_test"]!.GetValue<bool>());
         Assert.True(chain["apple_verified"]!.GetValue<bool>());

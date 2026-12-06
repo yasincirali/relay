@@ -67,7 +67,10 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                 from event_log e
                 left join decisions d on d.project_id = e.project_id and d.requested_seq = e.seq
                 where e.project_id = @p and e.seq > @c
-                  and e.type in ('owner.decision_requested', 'demo.ready', 'ci.completed')
+                  and e.type in ('owner.decision_requested', 'demo.ready', 'ci.completed', 'beta.group_ready')
+                  -- TestFlight'ta (tur 4, 2026-12-06): yalnız Apple'ın kendi sözüyle ve test edilebilir an
+                  -- (CI beyanı teste hazır değildir; dış grupta beta onayı gelmeden değil).
+                  and (e.type <> 'beta.group_ready' or e.source = 'apple' and (e.metadata->>'group_type' = 'internal' or e.metadata->>'beta_review_state' = 'approved'))
                 order by e.seq limit 200
                 """, conn, tx))
             {
@@ -89,7 +92,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                     var mine = pending.Where(p => p.Type switch
                     {
                         "owner.decision_requested" => s.Decisions,
-                        "demo.ready" => s.Demos,
+                        "demo.ready" or "beta.group_ready" => s.Demos,
                         _ => s.Failures && p.Failure,
                     }).ToList();
                     if (mine.Count == 0 || InQuietHours(now, s.TimeZone, s.QuietStart, s.QuietEnd)) continue;
@@ -218,6 +221,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
         var parts = new List<string>();
         if (Count("owner.decision_requested") is var d and > 0) parts.Add($"{d} karar bekliyor");
         if (Count("demo.ready") is var m and > 0) parts.Add($"{m} demo hazır");
+        if (Count("beta.group_ready") is var tf and > 0) parts.Add($"{tf} build TestFlight'ta");
         if (Count("ci.completed") is var f and > 0) parts.Add($"{f} CI hatası");
         var summary = string.Join(" · ", parts);
         var single = items.Count == 1 ? items[0] : null;
