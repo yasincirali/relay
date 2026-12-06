@@ -20,7 +20,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
         if (Push is null) { log.LogInformation("Web Push kapalı: VAPID anahtarı yok"); return; }
         while (!ct.IsCancellationRequested)
         {
-            try { await RunOnceAsync(DateTimeOffset.UtcNow, ct); }
+            try { await RunOnceAsync(DateTimeOffset.UtcNow, ct); await DigestAsync(DateTimeOffset.UtcNow, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError(ex, "bildirim turu"); }
             await Task.Delay(TimeSpan.FromSeconds(3), ct);
         }
@@ -141,6 +141,86 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
         up.Parameters.AddWithValue("e", (object?)error ?? DBNull.Value);
         await up.ExecuteNonQueryAsync(ct);
         return error is null;
+    }
+
+    public const int DigestHour = 21;
+
+    /// <summary>Gün sonu özeti (tur 7, 2026-12-06: "ajan bugün neyi bitirdi, teste ne gitti"): yerel 21:00'den sonra,
+    /// günde bir kez, "Demo ya da TestFlight" tercihi açık aboneye; o gün bir şey bittiyse. Sessiz saatteyse o gün atlanır.
+    /// Testler doğrudan çağırır; RunOnceAsync çağırmaz ki saat dilimine göre diğer testlerin sayısı değişmesin.</summary>
+    public async Task<int> DigestAsync(DateTimeOffset now, CancellationToken ct = default)
+    {
+        if (Push is null) return 0;
+        await using var conn = await db.OpenConnectionAsync(ct);
+        var rows = new List<(Guid Project, string Name, DateOnly? Last)>();
+        var subs = new List<Sub>();
+        await using (var cmd = new NpgsqlCommand("""
+            select s.id, s.user_id, s.push_token, s.notify_decisions, s.notify_demos, s.notify_failures,
+                   s.quiet_start, s.quiet_end, s.time_zone, s.hide_details, s.project_id, p.name, s.last_digest_on
+            from device_subscriptions s
+            join projects p on p.id = s.project_id
+            join memberships m on m.workspace_id = p.workspace_id and m.user_id = s.user_id
+            where s.enabled and s.push_token is not null and s.notify_demos
+            """, conn))
+        await using (var r = await cmd.ExecuteReaderAsync(ct))
+            while (await r.ReadAsync(ct))
+            {
+                subs.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5),
+                    r.IsDBNull(6) ? null : TimeOnly.FromTimeSpan(r.GetTimeSpan(6)),
+                    r.IsDBNull(7) ? null : TimeOnly.FromTimeSpan(r.GetTimeSpan(7)), r.GetString(8), r.GetBoolean(9)));
+                rows.Add((r.GetGuid(10), r.GetString(11), r.IsDBNull(12) ? null : DateOnly.FromDateTime(r.GetDateTime(12))));
+            }
+        var sent = 0;
+        for (var i = 0; i < subs.Count; i++)
+        {
+            var (s, (project, name, last)) = (subs[i], rows[i]);
+            if (!TimeZoneInfo.TryFindSystemTimeZoneById(s.TimeZone, out var tz)) tz = TimeZoneInfo.Utc;
+            var local = TimeZoneInfo.ConvertTime(now, tz);
+            var day = DateOnly.FromDateTime(local.DateTime);
+            if (local.Hour < DigestHour || last >= day) continue;
+            await using var tx = await conn.BeginTransactionAsync(ct);
+            if (!InQuietHours(now, s.TimeZone, s.QuietStart, s.QuietEnd))
+            {
+                var start = new DateTimeOffset(local.DateTime.Date, local.Offset);
+                long merged, testFlight;
+                await using (var c = new NpgsqlCommand("""
+                    select count(*) filter (where type = 'pr.merged'),
+                           count(*) filter (where type = 'beta.group_ready' and source = 'apple'
+                                            and (metadata->>'group_type' = 'internal' or metadata->>'beta_review_state' = 'approved'))
+                    from event_log where project_id = @p and occurred_at >= @a and occurred_at < @b
+                    """, conn, tx))
+                {
+                    c.Parameters.AddWithValue("p", project);
+                    c.Parameters.AddWithValue("a", start.UtcDateTime);
+                    c.Parameters.AddWithValue("b", start.AddDays(1).UtcDateTime);
+                    await using var r = await c.ExecuteReaderAsync(ct);
+                    await r.ReadAsync(ct);
+                    (merged, testFlight) = (r.GetInt64(0), r.GetInt64(1));
+                }
+                if (merged + testFlight > 0)
+                {
+                    var parts = new List<string>();
+                    if (merged > 0) parts.Add($"{merged} PR birleşti");
+                    if (testFlight > 0) parts.Add($"{testFlight} build TestFlight'a gitti");
+                    var payload = new
+                    {
+                        title = s.HideDetails ? "Relay" : $"{name}: gün sonu",
+                        body = "Bugün " + string.Join(", ", parts),
+                        url = $"./?project={project}",
+                        tag = "relay-d-" + project.ToString("N")[..12],
+                    };
+                    if (await DeliverAsync(conn, tx, s, project, payload, ct)) sent++;
+                }
+            }
+            await using (var up = new NpgsqlCommand("update device_subscriptions set last_digest_on = @d where id = @id", conn, tx))
+            {
+                up.Parameters.AddWithValue("d", day);
+                up.Parameters.AddWithValue("id", s.Id);
+                await up.ExecuteNonQueryAsync(ct);
+            }
+            await tx.CommitAsync(ct);
+        }
+        return sent;
     }
 
     public static readonly TimeSpan WaitingDelay = TimeSpan.FromSeconds(30);
