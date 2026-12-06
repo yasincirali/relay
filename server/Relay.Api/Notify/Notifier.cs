@@ -63,7 +63,12 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
 
             var pending = new List<Pending>();
             await using (var cmd = new NpgsqlCommand("""
-                select e.seq, e.type, coalesce(e.metadata->>'conclusion', '') <> 'success', d.id, d.question
+                select e.seq, e.type, coalesce(e.metadata->>'conclusion', '') <> 'success', d.id,
+                       -- TestFlight bildirimi hangi PR olduğunu söyler (tur 5): build'in commit'i birleşen PR'ın merge commit'i.
+                       coalesce(d.question, case when e.type = 'beta.group_ready' then 'TestFlight''ta: ' || (
+                           select m.metadata->>'evidence_label' from event_log m
+                           where m.project_id = e.project_id and m.type = 'pr.merged' and m.metadata->>'merge_commit_sha' = e.metadata->>'head_sha'
+                           order by m.seq desc limit 1) end)
                 from event_log e
                 left join decisions d on d.project_id = e.project_id and d.requested_seq = e.seq
                 where e.project_id = @p and e.seq > @c

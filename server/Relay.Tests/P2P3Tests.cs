@@ -214,11 +214,22 @@ public sealed partial class AcceptanceTests
         Assert.True(chain["apple_verified"]!.GetValue<bool>());
         Assert.False(chain["ready_for_test"]!.GetValue<bool>());
 
+        // Ayrıntı açıkken bildirim hangi PR olduğunu söyler: build'in commit'i birleşen PR'ın merge commit'i (tur 5).
+        var merged = JsonNode.Parse(PrOpened(repo, inst, 77))!.AsObject();
+        merged["action"] = "closed";
+        merged["pull_request"]!["title"] = "Ofis düzeni";
+        merged["pull_request"]!["merged"] = true;
+        merged["pull_request"]!["merge_commit_sha"] = sha;
+        merged["pull_request"]!["merged_at"] = "2026-12-02T07:59:00Z";
+        await PostGitHub(merged.ToJsonString(), "dlv-m-" + app);
+        await h.Client(owner).PutAsJsonAsync($"/v1/me/projects/{p.ProjectId}/notifications",
+            new { device_id = "web-tf", platform = "web", enabled = true, subscription = browser.Subscription(), hide_details = false });
+        await Notifier.RunOnceAsync(DateTimeOffset.UtcNow);
         state = "VALID";
         await Apple.RunOnceAsync();
         h.PushFake.Requests.Clear();
         Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow));
-        Assert.Equal("1 build TestFlight'ta", browser.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString());
+        Assert.Equal("TestFlight'ta: PR #77 · Ofis düzeni", browser.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString());
         chain = (await Snapshot(owner, p.ProjectId))["state"]!["releases"]![sha]!;
         Assert.True(chain["ready_for_test"]!.GetValue<bool>());
         Assert.True(chain["apple_verified"]!.GetValue<bool>());
