@@ -167,6 +167,34 @@ public sealed partial class AcceptanceTests
     }
 
     [Fact]
+    public async Task Gun_sonu_ozeti_ayni_tarayicida_projeleri_tek_bildirimde_toplar()
+    {
+        var owner = Guid.NewGuid();
+        using var b = new Browser();
+        h.PushFake.Respond = _ => new HttpResponseMessage(HttpStatusCode.Created);
+        var names = new List<string>();
+        foreach (var n in new[] { 91, 92 })
+        {
+            var p = await h.NewProjectAsync(owner);
+            names.Add((await h.Client(owner).GetFromJsonAsync<JsonObject>($"/v1/projects/{p.ProjectId}/snapshot"))!["project"]!["name"]!.ToString());
+            await h.Client(owner).PutAsJsonAsync($"/v1/me/projects/{p.ProjectId}/notifications",
+                new { device_id = "web-dt", platform = "web", enabled = true, hide_details = false, subscription = b.Subscription() });
+            var (inst, repo) = await SourceIds(p);
+            var merged = JsonNode.Parse(PrOpened(repo, inst, n))!.AsObject();
+            merged["action"] = "closed";
+            merged["pull_request"]!["merged"] = true;
+            merged["pull_request"]!["merge_commit_sha"] = "dt-" + p.ProjectId.ToString("N")[..8];
+            merged["pull_request"]!["merged_at"] = "2026-11-18T08:00:00Z";
+            await PostGitHub(merged.ToJsonString(), "dlv-dt-" + p.ProjectId.ToString("N")[..8]);
+        }
+        h.PushFake.Requests.Clear();
+        Assert.Equal(1, await Notifier.DigestAsync(DateTimeOffset.Parse("2026-11-18T18:30:00Z")));
+        var msg = b.Decrypt(h.PushFake.Requests.Single().Body);
+        Assert.Equal("Gün sonu", msg["title"]!.ToString());
+        foreach (var n in names) Assert.Contains($"{n}: 1 PR birleşti", msg["body"]!.ToString());
+    }
+
+    [Fact]
     public async Task Bildirim_sessiz_saatte_gitmez_biten_abonelik_kapanir_yabanci_adres_reddedilir()
     {
         var owner = Guid.NewGuid();
