@@ -71,7 +71,12 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                            then 'Apple reddetti: ' else 'TestFlight''ta: ' end) || (
                            select m.metadata->>'evidence_label' from event_log m
                            where m.project_id = e.project_id and m.type = 'pr.merged' and m.metadata->>'merge_commit_sha' = e.metadata->>'head_sha'
-                           order by m.seq desc limit 1) end)
+                           order by m.seq desc limit 1)
+                           -- CI kırmızı (tur 13, 2026-12-07): hangi iş ve hangi PR; PR'ı commit'inden bul (açılış ya da güncelleme olayı).
+                           when e.type = 'ci.completed' then 'CI kırmızı: ' || coalesce(e.metadata->>'evidence_label', 'CI') || coalesce(' · ' || (
+                           select m.metadata->>'evidence_label' from event_log m
+                           where m.project_id = e.project_id and m.type like 'pr.%' and m.metadata->>'head_sha' = e.metadata->>'head_sha'
+                           order by m.seq desc limit 1), '') end)
                 from event_log e
                 left join decisions d on d.project_id = e.project_id and d.requested_seq = e.seq
                 where e.project_id = @p and e.seq > @c
