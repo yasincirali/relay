@@ -20,7 +20,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
         if (Push is null) { log.LogInformation("Web Push kapalı: VAPID anahtarı yok"); return; }
         while (!ct.IsCancellationRequested)
         {
-            try { await RunOnceAsync(DateTimeOffset.UtcNow, ct); await DigestAsync(DateTimeOffset.UtcNow, ct); }
+            try { await RunOnceAsync(DateTimeOffset.UtcNow, ct); await DigestAsync(DateTimeOffset.UtcNow, ct); await DigestAsync(DateTimeOffset.UtcNow, ct, morning: true); }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError(ex, "bildirim turu"); }
             await Task.Delay(TimeSpan.FromSeconds(3), ct);
         }
@@ -148,19 +148,22 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
     }
 
     public const int DigestHour = 21;
+    public const int MorningHour = 8;
 
     /// <summary>Gün sonu özeti (tur 7, 2026-12-06: "ajan bugün neyi bitirdi, teste ne gitti"): yerel 21:00'den sonra,
     /// günde bir kez, "Demo ya da TestFlight" tercihi açık aboneye; o gün bir şey bittiyse. Sessiz saatteyse o gün atlanır.
-    /// Testler doğrudan çağırır; RunOnceAsync çağırmaz ki saat dilimine göre diğer testlerin sayısı değişmesin.</summary>
-    public async Task<int> DigestAsync(DateTimeOffset now, CancellationToken ct = default)
+    /// Testler doğrudan çağırır; RunOnceAsync çağırmaz ki saat dilimine göre diğer testlerin sayısı değişmesin.
+    /// morning (tur 10, 2026-12-07): yerel 08:00-12:00 arası, dün 21:00'den bu 08:00'e biten işler ("gece ajan ne yaptı");
+    /// öğleden sonra açılan sunucu dünün gecesini geç bildirmesin diye pencere 12:00'de kapanır.</summary>
+    public async Task<int> DigestAsync(DateTimeOffset now, CancellationToken ct = default, bool morning = false)
     {
         if (Push is null) return 0;
         await using var conn = await db.OpenConnectionAsync(ct);
         var rows = new List<(Guid Project, string Name, DateOnly? Last)>();
         var subs = new List<Sub>();
-        await using (var cmd = new NpgsqlCommand("""
+        await using (var cmd = new NpgsqlCommand($"""
             select s.id, s.user_id, s.push_token, s.notify_decisions, s.notify_demos, s.notify_failures,
-                   s.quiet_start, s.quiet_end, s.time_zone, s.hide_details, s.project_id, p.name, s.last_digest_on
+                   s.quiet_start, s.quiet_end, s.time_zone, s.hide_details, s.project_id, p.name, s.{(morning ? "last_morning_on" : "last_digest_on")}
             from device_subscriptions s
             join projects p on p.id = s.project_id
             join memberships m on m.workspace_id = p.workspace_id and m.user_id = s.user_id
@@ -185,8 +188,9 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                 if (!TimeZoneInfo.TryFindSystemTimeZoneById(s.TimeZone, out var tz)) tz = TimeZoneInfo.Utc;
                 var local = TimeZoneInfo.ConvertTime(now, tz);
                 var day = DateOnly.FromDateTime(local.DateTime);
-                if (local.Hour < DigestHour || last >= day) continue;
-                due.Add((s, project, name, day, new DateTimeOffset(local.DateTime.Date, local.Offset)));
+                if (last >= day || (morning ? local.Hour is < MorningHour or >= 12 : local.Hour < DigestHour)) continue;
+                var midnight = new DateTimeOffset(local.DateTime.Date, local.Offset);
+                due.Add((s, project, name, day, morning ? midnight.AddHours(DigestHour - 24) : midnight));
             }
             if (due.Count == 0) continue;
             await using var tx = await conn.BeginTransactionAsync(ct);
@@ -201,7 +205,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                     """, conn, tx);
                 c.Parameters.AddWithValue("p", d.Project);
                 c.Parameters.AddWithValue("a", d.Start.UtcDateTime);
-                c.Parameters.AddWithValue("b", d.Start.AddDays(1).UtcDateTime);
+                c.Parameters.AddWithValue("b", (morning ? d.Start.AddHours(24 - DigestHour + MorningHour) : d.Start.AddDays(1)).UtcDateTime);
                 await using var r = await c.ExecuteReaderAsync(ct);
                 await r.ReadAsync(ct);
                 if (r.GetInt64(0) + r.GetInt64(1) > 0) lines.Add((d.Name, d.Project, r.GetInt64(0), r.GetInt64(1)));
@@ -218,19 +222,19 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                 var single = lines.Count == 1 ? lines[0] : default;
                 var payload = new
                 {
-                    title = hide ? "Relay" : lines.Count == 1 ? $"{single.Name}: gün sonu" : "Gün sonu",
+                    title = hide ? "Relay" : lines.Count == 1 ? $"{single.Name}: {(morning ? "gece" : "gün sonu")}" : morning ? "Gece" : "Gün sonu",
                     // Ayrıntı gizliyse proje adı yok, yalnız toplam.
                     body = hide || lines.Count == 1
-                        ? "Bugün " + Words(lines.Sum(l => l.Merged), lines.Sum(l => l.TestFlight))
+                        ? (morning ? "Gece " : "Bugün ") + Words(lines.Sum(l => l.Merged), lines.Sum(l => l.TestFlight))
                         : string.Join(" · ", lines.Select(l => $"{l.Name}: {Words(l.Merged, l.TestFlight)}")),
                     url = lines.Count == 1 ? $"./?project={single.Project}" : "./",
-                    tag = "relay-d-" + (lines.Count == 1 ? single.Project.ToString("N")[..12] : "hepsi"),
+                    tag = (morning ? "relay-m-" : "relay-d-") + (lines.Count == 1 ? single.Project.ToString("N")[..12] : "hepsi"),
                 };
                 if (await DeliverAsync(conn, tx, first, lines[0].Project, payload, ct)) sent++;
             }
             foreach (var d in due)
             {
-                await using var up = new NpgsqlCommand("update device_subscriptions set last_digest_on = @d where id = @id", conn, tx);
+                await using var up = new NpgsqlCommand("update device_subscriptions set " + (morning ? "last_morning_on" : "last_digest_on") + " = @d where id = @id", conn, tx);
                 up.Parameters.AddWithValue("d", d.Day);
                 up.Parameters.AddWithValue("id", d.S.Id);
                 await up.ExecuteNonQueryAsync(ct);

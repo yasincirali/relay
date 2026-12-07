@@ -140,6 +140,32 @@ public sealed partial class AcceptanceTests
     }
 
     [Fact]
+    public async Task Sabah_ozeti_gece_bitenleri_08de_bir_kez_bildirir()
+    {
+        var owner = Guid.NewGuid();
+        var p = await h.NewProjectAsync(owner);
+        using var b = new Browser();
+        await h.Client(owner).PutAsJsonAsync($"/v1/me/projects/{p.ProjectId}/notifications",
+            new { device_id = "web-mo", platform = "web", enabled = true, subscription = b.Subscription() });
+        h.PushFake.Respond = _ => new HttpResponseMessage(HttpStatusCode.Created);
+        var (inst, repo) = await SourceIds(p);
+        var merged = JsonNode.Parse(PrOpened(repo, inst, 77))!.AsObject();
+        merged["action"] = "closed";
+        merged["pull_request"]!["merged"] = true;
+        merged["pull_request"]!["merge_commit_sha"] = "mo-" + p.ProjectId.ToString("N")[..8];
+        merged["pull_request"]!["merged_at"] = "2026-11-24T23:00:00Z"; // 02:00 TR
+        await PostGitHub(merged.ToJsonString(), "dlv-mo-" + p.ProjectId.ToString("N")[..8]);
+
+        Assert.Equal(0, await Notifier.DigestAsync(DateTimeOffset.Parse("2026-11-25T04:00:00Z"), morning: true)); // 07:00 TR: erken
+        h.PushFake.Requests.Clear();
+        Assert.Equal(1, await Notifier.DigestAsync(DateTimeOffset.Parse("2026-11-25T05:30:00Z"), morning: true)); // 08:30 TR
+        var msg = b.Decrypt(h.PushFake.Requests.Single().Body);
+        Assert.Equal("Gece 1 PR birleşti", msg["body"]!.ToString());
+        Assert.Equal(0, await Notifier.DigestAsync(DateTimeOffset.Parse("2026-11-25T07:00:00Z"), morning: true)); // bir kez
+        Assert.Equal(0, await Notifier.DigestAsync(DateTimeOffset.Parse("2026-11-26T10:00:00Z"), morning: true)); // 13:00 TR: pencere kapalı
+    }
+
+    [Fact]
     public async Task Apple_reddi_hata_tercihiyle_bildirilir_testflight_sayilmaz()
     {
         var owner = Guid.NewGuid();

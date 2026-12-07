@@ -219,7 +219,7 @@ class _NotificationSheetState extends ConsumerState<NotificationSheet> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Demo, TestFlight ve gün sonu özeti'),
+              title: const Text('Demo, TestFlight, sabah ve gün sonu özeti'),
               value: p.demos,
               onChanged: _busy || !p.enabled ? null : (v) => _save(p.copyWith(demos: v)),
             ),
