@@ -20,7 +20,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
         if (Push is null) { log.LogInformation("Web Push kapalı: VAPID anahtarı yok"); return; }
         while (!ct.IsCancellationRequested)
         {
-            try { await RunOnceAsync(DateTimeOffset.UtcNow, ct); await DigestAsync(DateTimeOffset.UtcNow, ct); }
+            try { await RunOnceAsync(DateTimeOffset.UtcNow, ct); await DigestAsync(DateTimeOffset.UtcNow, ct); await DigestAsync(DateTimeOffset.UtcNow, ct, morning: true); }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError(ex, "bildirim turu"); }
             await Task.Delay(TimeSpan.FromSeconds(3), ct);
         }
@@ -63,9 +63,12 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
 
             var pending = new List<Pending>();
             await using (var cmd = new NpgsqlCommand("""
-                select e.seq, e.type, coalesce(e.metadata->>'conclusion', '') <> 'success', d.id,
+                -- Hata: kırmızı CI ya da Apple'ın dış grup beta incelemesinde reddi (tur 8, 2026-12-06).
+                select e.seq, e.type, case when e.type = 'beta.group_ready' then coalesce(e.metadata->>'beta_review_state' = 'rejected', false)
+                                           else coalesce(e.metadata->>'conclusion', '') <> 'success' end, d.id,
                        -- TestFlight bildirimi hangi PR olduğunu söyler (tur 5): build'in commit'i birleşen PR'ın merge commit'i.
-                       coalesce(d.question, case when e.type = 'beta.group_ready' then 'TestFlight''ta: ' || (
+                       coalesce(d.question, case when e.type = 'beta.group_ready' then (case when e.metadata->>'beta_review_state' = 'rejected'
+                           then 'Apple reddetti: ' else 'TestFlight''ta: ' end) || (
                            select m.metadata->>'evidence_label' from event_log m
                            where m.project_id = e.project_id and m.type = 'pr.merged' and m.metadata->>'merge_commit_sha' = e.metadata->>'head_sha'
                            order by m.seq desc limit 1) end)
@@ -75,7 +78,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                   and e.type in ('owner.decision_requested', 'demo.ready', 'ci.completed', 'beta.group_ready')
                   -- TestFlight'ta (tur 4, 2026-12-06): yalnız Apple'ın kendi sözüyle ve test edilebilir an
                   -- (CI beyanı teste hazır değildir; dış grupta beta onayı gelmeden değil).
-                  and (e.type <> 'beta.group_ready' or e.source = 'apple' and (e.metadata->>'group_type' = 'internal' or e.metadata->>'beta_review_state' = 'approved'))
+                  and (e.type <> 'beta.group_ready' or e.source = 'apple' and (e.metadata->>'group_type' = 'internal' or e.metadata->>'beta_review_state' in ('approved', 'rejected')))
                 order by e.seq limit 200
                 """, conn, tx))
             {
@@ -97,7 +100,8 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                     var mine = pending.Where(p => p.Type switch
                     {
                         "owner.decision_requested" => s.Decisions,
-                        "demo.ready" or "beta.group_ready" => s.Demos,
+                        "demo.ready" => s.Demos,
+                        "beta.group_ready" => p.Failure ? s.Failures : s.Demos,
                         _ => s.Failures && p.Failure,
                     }).ToList();
                     if (mine.Count == 0 || InQuietHours(now, s.TimeZone, s.QuietStart, s.QuietEnd)) continue;
@@ -144,19 +148,22 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
     }
 
     public const int DigestHour = 21;
+    public const int MorningHour = 8;
 
     /// <summary>Gün sonu özeti (tur 7, 2026-12-06: "ajan bugün neyi bitirdi, teste ne gitti"): yerel 21:00'den sonra,
     /// günde bir kez, "Demo ya da TestFlight" tercihi açık aboneye; o gün bir şey bittiyse. Sessiz saatteyse o gün atlanır.
-    /// Testler doğrudan çağırır; RunOnceAsync çağırmaz ki saat dilimine göre diğer testlerin sayısı değişmesin.</summary>
-    public async Task<int> DigestAsync(DateTimeOffset now, CancellationToken ct = default)
+    /// Testler doğrudan çağırır; RunOnceAsync çağırmaz ki saat dilimine göre diğer testlerin sayısı değişmesin.
+    /// morning (tur 10, 2026-12-07): yerel 08:00-12:00 arası, dün 21:00'den bu 08:00'e biten işler ("gece ajan ne yaptı");
+    /// öğleden sonra açılan sunucu dünün gecesini geç bildirmesin diye pencere 12:00'de kapanır.</summary>
+    public async Task<int> DigestAsync(DateTimeOffset now, CancellationToken ct = default, bool morning = false)
     {
         if (Push is null) return 0;
         await using var conn = await db.OpenConnectionAsync(ct);
         var rows = new List<(Guid Project, string Name, DateOnly? Last)>();
         var subs = new List<Sub>();
-        await using (var cmd = new NpgsqlCommand("""
+        await using (var cmd = new NpgsqlCommand($"""
             select s.id, s.user_id, s.push_token, s.notify_decisions, s.notify_demos, s.notify_failures,
-                   s.quiet_start, s.quiet_end, s.time_zone, s.hide_details, s.project_id, p.name, s.last_digest_on
+                   s.quiet_start, s.quiet_end, s.time_zone, s.hide_details, s.project_id, p.name, s.{(morning ? "last_morning_on" : "last_digest_on")}
             from device_subscriptions s
             join projects p on p.id = s.project_id
             join memberships m on m.workspace_id = p.workspace_id and m.user_id = s.user_id
@@ -170,52 +177,66 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                     r.IsDBNull(7) ? null : TimeOnly.FromTimeSpan(r.GetTimeSpan(7)), r.GetString(8), r.GetBoolean(9)));
                 rows.Add((r.GetGuid(10), r.GetString(11), r.IsDBNull(12) ? null : DateOnly.FromDateTime(r.GetDateTime(12))));
             }
+        // Aynı tarayıcı (push token) birden çok projeye aboneyse tek özet gider (tur 9, 2026-12-07): bildirim kutusu dolmasın.
         var sent = 0;
-        for (var i = 0; i < subs.Count; i++)
+        foreach (var group in Enumerable.Range(0, subs.Count).GroupBy(i => subs[i].Token))
         {
-            var (s, (project, name, last)) = (subs[i], rows[i]);
-            if (!TimeZoneInfo.TryFindSystemTimeZoneById(s.TimeZone, out var tz)) tz = TimeZoneInfo.Utc;
-            var local = TimeZoneInfo.ConvertTime(now, tz);
-            var day = DateOnly.FromDateTime(local.DateTime);
-            if (local.Hour < DigestHour || last >= day) continue;
-            await using var tx = await conn.BeginTransactionAsync(ct);
-            if (!InQuietHours(now, s.TimeZone, s.QuietStart, s.QuietEnd))
+            var due = new List<(Sub S, Guid Project, string Name, DateOnly Day, DateTimeOffset Start)>();
+            foreach (var i in group)
             {
-                var start = new DateTimeOffset(local.DateTime.Date, local.Offset);
-                long merged, testFlight;
-                await using (var c = new NpgsqlCommand("""
+                var (s, (project, name, last)) = (subs[i], rows[i]);
+                if (!TimeZoneInfo.TryFindSystemTimeZoneById(s.TimeZone, out var tz)) tz = TimeZoneInfo.Utc;
+                var local = TimeZoneInfo.ConvertTime(now, tz);
+                var day = DateOnly.FromDateTime(local.DateTime);
+                if (last >= day || (morning ? local.Hour is < MorningHour or >= 12 : local.Hour < DigestHour)) continue;
+                var midnight = new DateTimeOffset(local.DateTime.Date, local.Offset);
+                due.Add((s, project, name, day, morning ? midnight.AddHours(DigestHour - 24) : midnight));
+            }
+            if (due.Count == 0) continue;
+            await using var tx = await conn.BeginTransactionAsync(ct);
+            var lines = new List<(string Name, Guid Project, long Merged, long TestFlight)>();
+            foreach (var d in due.Where(d => !InQuietHours(now, d.S.TimeZone, d.S.QuietStart, d.S.QuietEnd)))
+            {
+                await using var c = new NpgsqlCommand("""
                     select count(*) filter (where type = 'pr.merged'),
                            count(*) filter (where type = 'beta.group_ready' and source = 'apple'
                                             and (metadata->>'group_type' = 'internal' or metadata->>'beta_review_state' = 'approved'))
                     from event_log where project_id = @p and occurred_at >= @a and occurred_at < @b
-                    """, conn, tx))
-                {
-                    c.Parameters.AddWithValue("p", project);
-                    c.Parameters.AddWithValue("a", start.UtcDateTime);
-                    c.Parameters.AddWithValue("b", start.AddDays(1).UtcDateTime);
-                    await using var r = await c.ExecuteReaderAsync(ct);
-                    await r.ReadAsync(ct);
-                    (merged, testFlight) = (r.GetInt64(0), r.GetInt64(1));
-                }
-                if (merged + testFlight > 0)
-                {
-                    var parts = new List<string>();
-                    if (merged > 0) parts.Add($"{merged} PR birleşti");
-                    if (testFlight > 0) parts.Add($"{testFlight} build TestFlight'a gitti");
-                    var payload = new
-                    {
-                        title = s.HideDetails ? "Relay" : $"{name}: gün sonu",
-                        body = "Bugün " + string.Join(", ", parts),
-                        url = $"./?project={project}",
-                        tag = "relay-d-" + project.ToString("N")[..12],
-                    };
-                    if (await DeliverAsync(conn, tx, s, project, payload, ct)) sent++;
-                }
+                    """, conn, tx);
+                c.Parameters.AddWithValue("p", d.Project);
+                c.Parameters.AddWithValue("a", d.Start.UtcDateTime);
+                c.Parameters.AddWithValue("b", (morning ? d.Start.AddHours(24 - DigestHour + MorningHour) : d.Start.AddDays(1)).UtcDateTime);
+                await using var r = await c.ExecuteReaderAsync(ct);
+                await r.ReadAsync(ct);
+                if (r.GetInt64(0) + r.GetInt64(1) > 0) lines.Add((d.Name, d.Project, r.GetInt64(0), r.GetInt64(1)));
             }
-            await using (var up = new NpgsqlCommand("update device_subscriptions set last_digest_on = @d where id = @id", conn, tx))
+            if (lines.Count > 0)
             {
-                up.Parameters.AddWithValue("d", day);
-                up.Parameters.AddWithValue("id", s.Id);
+                static string Words(long merged, long testFlight) => string.Join(", ", new[]
+                {
+                    merged > 0 ? $"{merged} PR birleşti" : null,
+                    testFlight > 0 ? $"{testFlight} build TestFlight'a gitti" : null,
+                }.Where(x => x is not null));
+                var first = due.First(d => d.Project == lines[0].Project).S;
+                var hide = due.Any(d => d.S.HideDetails);
+                var single = lines.Count == 1 ? lines[0] : default;
+                var payload = new
+                {
+                    title = hide ? "Relay" : lines.Count == 1 ? $"{single.Name}: {(morning ? "gece" : "gün sonu")}" : morning ? "Gece" : "Gün sonu",
+                    // Ayrıntı gizliyse proje adı yok, yalnız toplam.
+                    body = hide || lines.Count == 1
+                        ? (morning ? "Gece " : "Bugün ") + Words(lines.Sum(l => l.Merged), lines.Sum(l => l.TestFlight))
+                        : string.Join(" · ", lines.Select(l => $"{l.Name}: {Words(l.Merged, l.TestFlight)}")),
+                    url = lines.Count == 1 ? $"./?project={single.Project}" : "./",
+                    tag = (morning ? "relay-m-" : "relay-d-") + (lines.Count == 1 ? single.Project.ToString("N")[..12] : "hepsi"),
+                };
+                if (await DeliverAsync(conn, tx, first, lines[0].Project, payload, ct)) sent++;
+            }
+            foreach (var d in due)
+            {
+                await using var up = new NpgsqlCommand("update device_subscriptions set " + (morning ? "last_morning_on" : "last_digest_on") + " = @d where id = @id", conn, tx);
+                up.Parameters.AddWithValue("d", d.Day);
+                up.Parameters.AddWithValue("id", d.S.Id);
                 await up.ExecuteNonQueryAsync(ct);
             }
             await tx.CommitAsync(ct);
@@ -230,9 +251,9 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
     /// işaretini köprü bir sonraki bekleme ya da araç sinyalinde siler.</summary>
     async Task<int> WaitingAsync(NpgsqlConnection conn, DateTimeOffset now, CancellationToken ct)
     {
-        var rows = new List<(Guid Project, string Name, string Key, string Actor, string Waiting, string? Tool, DateTime At)>();
+        var rows = new List<(Guid Project, string Name, string Key, string Actor, string Waiting, string? Tool, DateTime At, string? Note)>();
         await using (var cmd = new NpgsqlCommand("""
-            select a.project_id, p.name, a.actor_key, a.display_name, a.activity->>'waiting', a.activity->>'waiting_tool', a.activity_at
+            select a.project_id, p.name, a.actor_key, a.display_name, a.activity->>'waiting', a.activity->>'waiting_tool', a.activity_at, a.activity->>'note'
             from actors a join projects p on p.id = a.project_id
             where a.activity->>'waiting' in ('permission', 'input') and not a.activity ? 'notified' and a.activity_at < @t
               and exists (select 1 from device_subscriptions s where s.project_id = a.project_id and s.enabled and s.push_token is not null)
@@ -242,7 +263,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
             cmd.Parameters.AddWithValue("t", now.UtcDateTime - WaitingDelay);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
-                rows.Add((r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.GetDateTime(6)));
+                rows.Add((r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.GetDateTime(6), r.IsDBNull(7) ? null : r.GetString(7)));
         }
         var sent = 0;
         foreach (var w in rows)
@@ -260,6 +281,8 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                 if (await mark.ExecuteNonQueryAsync(ct) == 0) { await tx.RollbackAsync(ct); continue; }
             }
             var word = w.Waiting == "permission" ? (w.Tool is { } t ? $"iznini bekliyor: {t}" : "iznini bekliyor") : "cevabını bekliyor";
+            // Thread notu (tur 11, 2026-12-07): bildirimden hangi işte beklediği anlaşılsın. Not ajanın kendi tek satırı; gizlilikte yazılmaz.
+            var note = string.IsNullOrWhiteSpace(w.Note) ? "" : " · " + (w.Note.Length > 60 ? w.Note[..59] + "…" : w.Note);
             foreach (var s in await SubsAsync(conn, tx, w.Project, ct))
             {
                 if (!s.Decisions || InQuietHours(now, s.TimeZone, s.QuietStart, s.QuietEnd)) continue;
@@ -267,7 +290,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                 var payload = new
                 {
                     title = s.HideDetails ? "Relay" : w.Name,
-                    body = s.HideDetails ? "Bir ajan seni bekliyor" : $"{w.Actor} {word}",
+                    body = s.HideDetails ? "Bir ajan seni bekliyor" : $"{w.Actor} {word}{note}",
                     url = $"./?project={w.Project}",
                     tag = "relay-w-" + w.Project.ToString("N")[..12] + "-" + w.Key,
                 };
@@ -306,7 +329,8 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
         var parts = new List<string>();
         if (Count("owner.decision_requested") is var d and > 0) parts.Add($"{d} karar bekliyor");
         if (Count("demo.ready") is var m and > 0) parts.Add($"{m} demo hazır");
-        if (Count("beta.group_ready") is var tf and > 0) parts.Add($"{tf} build TestFlight'ta");
+        if (items.Count(i => i.Type == "beta.group_ready" && !i.Failure) is var tf and > 0) parts.Add($"{tf} build TestFlight'ta");
+        if (items.Count(i => i.Type == "beta.group_ready" && i.Failure) is var rj and > 0) parts.Add($"{rj} build Apple reddetti");
         if (Count("ci.completed") is var f and > 0) parts.Add($"{f} CI hatası");
         var summary = string.Join(" · ", parts);
         var single = items.Count == 1 ? items[0] : null;
