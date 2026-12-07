@@ -115,6 +115,26 @@ public sealed partial class AcceptanceTests
     }
 
     [Fact]
+    public async Task Bekleme_bildirimi_ayrinti_acikken_thread_notunu_yazar()
+    {
+        var owner = Guid.NewGuid();
+        var p = await h.NewProjectAsync(owner);
+        using var b = new Browser();
+        await h.Client(owner).PutAsJsonAsync($"/v1/me/projects/{p.ProjectId}/notifications",
+            new { device_id = "web-wn", platform = "web", enabled = true, hide_details = false, subscription = b.Subscription() });
+        await Notifier.RunOnceAsync(DateTimeOffset.UtcNow);
+        h.PushFake.Requests.Clear();
+        h.PushFake.Respond = _ => new HttpResponseMessage(HttpStatusCode.Created);
+        await h.ScalarAsync("""
+            insert into actors(workspace_id, project_id, actor_key, display_name, role, desk, activity, activity_at)
+            values ($1, $2, 'claude-wn', 'Claude wn', 'agent', 'aktif', '{"waiting":"input","note":"Sabah özeti yazılıyor"}', now() - interval '1 minute')
+            returning 1
+            """, p.WorkspaceId, p.ProjectId);
+        Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow));
+        Assert.Equal("Claude wn cevabını bekliyor · Sabah özeti yazılıyor", b.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString());
+    }
+
+    [Fact]
     public async Task Gun_sonu_ozeti_21_den_sonra_gunde_bir_kez_bir_sey_bittiyse()
     {
         var owner = Guid.NewGuid();

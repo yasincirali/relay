@@ -251,9 +251,9 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
     /// işaretini köprü bir sonraki bekleme ya da araç sinyalinde siler.</summary>
     async Task<int> WaitingAsync(NpgsqlConnection conn, DateTimeOffset now, CancellationToken ct)
     {
-        var rows = new List<(Guid Project, string Name, string Key, string Actor, string Waiting, string? Tool, DateTime At)>();
+        var rows = new List<(Guid Project, string Name, string Key, string Actor, string Waiting, string? Tool, DateTime At, string? Note)>();
         await using (var cmd = new NpgsqlCommand("""
-            select a.project_id, p.name, a.actor_key, a.display_name, a.activity->>'waiting', a.activity->>'waiting_tool', a.activity_at
+            select a.project_id, p.name, a.actor_key, a.display_name, a.activity->>'waiting', a.activity->>'waiting_tool', a.activity_at, a.activity->>'note'
             from actors a join projects p on p.id = a.project_id
             where a.activity->>'waiting' in ('permission', 'input') and not a.activity ? 'notified' and a.activity_at < @t
               and exists (select 1 from device_subscriptions s where s.project_id = a.project_id and s.enabled and s.push_token is not null)
@@ -263,7 +263,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
             cmd.Parameters.AddWithValue("t", now.UtcDateTime - WaitingDelay);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
-                rows.Add((r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.GetDateTime(6)));
+                rows.Add((r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.GetDateTime(6), r.IsDBNull(7) ? null : r.GetString(7)));
         }
         var sent = 0;
         foreach (var w in rows)
@@ -281,6 +281,8 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                 if (await mark.ExecuteNonQueryAsync(ct) == 0) { await tx.RollbackAsync(ct); continue; }
             }
             var word = w.Waiting == "permission" ? (w.Tool is { } t ? $"iznini bekliyor: {t}" : "iznini bekliyor") : "cevabını bekliyor";
+            // Thread notu (tur 11, 2026-12-07): bildirimden hangi işte beklediği anlaşılsın. Not ajanın kendi tek satırı; gizlilikte yazılmaz.
+            var note = string.IsNullOrWhiteSpace(w.Note) ? "" : " · " + (w.Note.Length > 60 ? w.Note[..59] + "…" : w.Note);
             foreach (var s in await SubsAsync(conn, tx, w.Project, ct))
             {
                 if (!s.Decisions || InQuietHours(now, s.TimeZone, s.QuietStart, s.QuietEnd)) continue;
@@ -288,7 +290,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                 var payload = new
                 {
                     title = s.HideDetails ? "Relay" : w.Name,
-                    body = s.HideDetails ? "Bir ajan seni bekliyor" : $"{w.Actor} {word}",
+                    body = s.HideDetails ? "Bir ajan seni bekliyor" : $"{w.Actor} {word}{note}",
                     url = $"./?project={w.Project}",
                     tag = "relay-w-" + w.Project.ToString("N")[..12] + "-" + w.Key,
                 };
