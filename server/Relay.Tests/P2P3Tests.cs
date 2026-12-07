@@ -186,6 +186,31 @@ public sealed partial class AcceptanceTests
     }
 
     [Fact]
+    public async Task CI_hatasi_bildirimi_isi_ve_PRi_yazar()
+    {
+        var owner = Guid.NewGuid();
+        var p = await h.NewProjectAsync(owner);
+        using var b = new Browser();
+        await h.Client(owner).PutAsJsonAsync($"/v1/me/projects/{p.ProjectId}/notifications",
+            new { device_id = "web-ci", platform = "web", enabled = true, failures = true, hide_details = false, subscription = b.Subscription() });
+        await Notifier.RunOnceAsync(DateTimeOffset.UtcNow); // imleç kurulur
+        h.PushFake.Respond = _ => new HttpResponseMessage(HttpStatusCode.Created);
+        var (inst, repo) = await SourceIds(p);
+        var sha = "ci-" + p.ProjectId.ToString("N")[..8];
+        await PostGitHub(PrOpened(repo, inst, 55, sha), "dlv-cipr-" + sha);
+        var run = new JsonObject
+        {
+            ["action"] = "completed", ["installation"] = new JsonObject { ["id"] = inst }, ["repository"] = new JsonObject { ["id"] = repo },
+            ["workflow_run"] = new JsonObject { ["id"] = 8055, ["head_sha"] = sha, ["name"] = "server", ["run_number"] = 7, ["conclusion"] = "failure", ["updated_at"] = "2026-12-02T08:00:00Z" },
+        }.ToJsonString();
+        await PostGitHub(run, "dlv-cirun-" + sha, "workflow_run");
+        h.PushFake.Requests.Clear();
+        Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow));
+        var body = b.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString();
+        Assert.StartsWith("CI kırmızı: server #7 · PR #55", body);
+    }
+
+    [Fact]
     public async Task Apple_reddi_hata_tercihiyle_bildirilir_testflight_sayilmaz()
     {
         var owner = Guid.NewGuid();
