@@ -73,17 +73,23 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                            where m.project_id = e.project_id and m.type = 'pr.merged' and m.metadata->>'merge_commit_sha' = e.metadata->>'head_sha'
                            order by m.seq desc limit 1)
                            -- CI kırmızı (tur 13, 2026-12-07): hangi iş ve hangi PR; PR'ı commit'inden bul (açılış ya da güncelleme olayı).
-                           when e.type = 'ci.completed' then 'CI kırmızı: ' || coalesce(e.metadata->>'evidence_label', 'CI') || coalesce(' · ' || (
+                           when e.type = 'ci.completed' then (case when e.metadata->>'conclusion' = 'success' then 'CI düzeldi: ' else 'CI kırmızı: ' end) || coalesce(e.metadata->>'evidence_label', 'CI') || coalesce(' · ' || (
                            select m.metadata->>'evidence_label' from event_log m
                            where m.project_id = e.project_id and m.type like 'pr.%' and m.metadata->>'head_sha' = e.metadata->>'head_sha'
                            order by m.seq desc limit 1), '') end)
                 from event_log e
                 left join decisions d on d.project_id = e.project_id and d.requested_seq = e.seq
+                -- CI düzeldi (tur 14, 2026-12-08): aynı dal ve aynı iş bir önceki koşuda kırmızıydı. Dalı olmayan eski olay eşleşmez.
+                left join lateral (select x.metadata->>'conclusion' as conclusion from event_log x
+                    where e.type = 'ci.completed' and x.project_id = e.project_id and x.type = 'ci.completed' and x.seq < e.seq
+                      and x.metadata->>'name' = e.metadata->>'name' and x.metadata->>'head_branch' = e.metadata->>'head_branch'
+                    order by x.seq desc limit 1) prev on true
                 where e.project_id = @p and e.seq > @c
                   and e.type in ('owner.decision_requested', 'demo.ready', 'ci.completed', 'beta.group_ready')
                   -- TestFlight'ta (tur 4, 2026-12-06): yalnız Apple'ın kendi sözüyle ve test edilebilir an
                   -- (CI beyanı teste hazır değildir; dış grupta beta onayı gelmeden değil).
                   and (e.type <> 'beta.group_ready' or e.source = 'apple' and (e.metadata->>'group_type' = 'internal' or e.metadata->>'beta_review_state' in ('approved', 'rejected')))
+                  and (e.type <> 'ci.completed' or coalesce(e.metadata->>'conclusion', '') <> 'success' or coalesce(prev.conclusion, 'success') <> 'success')
                 order by e.seq limit 200
                 """, conn, tx))
             {
@@ -107,6 +113,7 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                         "owner.decision_requested" => s.Decisions,
                         "demo.ready" => s.Demos,
                         "beta.group_ready" => p.Failure ? s.Failures : s.Demos,
+                        "ci.completed" => s.Failures, // kırmızı ya da düzeldi
                         _ => s.Failures && p.Failure,
                     }).ToList();
                     if (mine.Count == 0 || InQuietHours(now, s.TimeZone, s.QuietStart, s.QuietEnd)) continue;
@@ -336,7 +343,8 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
         if (Count("demo.ready") is var m and > 0) parts.Add($"{m} demo hazır");
         if (items.Count(i => i.Type == "beta.group_ready" && !i.Failure) is var tf and > 0) parts.Add($"{tf} build TestFlight'ta");
         if (items.Count(i => i.Type == "beta.group_ready" && i.Failure) is var rj and > 0) parts.Add($"{rj} build Apple reddetti");
-        if (Count("ci.completed") is var f and > 0) parts.Add($"{f} CI hatası");
+        if (items.Count(i => i.Type == "ci.completed" && i.Failure) is var f and > 0) parts.Add($"{f} CI hatası");
+        if (items.Count(i => i.Type == "ci.completed" && !i.Failure) is var ok and > 0) parts.Add($"{ok} CI düzeldi");
         var summary = string.Join(" · ", parts);
         var single = items.Count == 1 ? items[0] : null;
         // Göreli: web uygulaması alt yolda (murphysoft.app/relay/) da barınsa service worker kendi kapsamına göre çözer.
