@@ -52,6 +52,14 @@ public sealed partial class AcceptanceTests(TestHost h)
     }
 
     [Fact]
+    public async Task Healthz_canlidaki_commiti_soyler_yoksa_null()
+    {
+        var j = (await h.Client().GetFromJsonAsync<JsonObject>("/healthz"))!;
+        Assert.True(j["ok"]!.GetValue<bool>());
+        Assert.True(j.ContainsKey("commit")); // testte RENDER_GIT_COMMIT yok → null
+    }
+
+    [Fact]
     public async Task Ayni_GitHub_teslimi_uc_kez_gelince_tek_olay_olur()
     {
         var owner = Guid.NewGuid();

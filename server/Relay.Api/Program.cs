@@ -114,7 +114,10 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/healthz", () => Results.Ok(new { ok = true }));
+// Hangi commit canlıda (tur 20, 2026-12-08): Render otomatik dağıtmadığı için elle deploy sonrası doğrulanabilsin.
+// Render RENDER_GIT_COMMIT'i kendisi verir; yoksa null. Sır değil (repo açık).
+var deployedCommit = Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT") is { Length: >= 7 } gc ? gc[..7] : null;
+app.MapGet("/healthz", () => Results.Ok(new { ok = true, commit = deployedCommit }));
 app.MapPost("/v1/webhooks/github", GitHubWebhook.HandleAsync).RequireRateLimiting("ingest");
 app.MapPost("/v1/ingest/bridge", Bridge.IngestAsync).RequireRateLimiting("ingest");
 app.MapGet("/v1/bridge/decisions", Bridge.PendingDecisionsAsync).RequireRateLimiting("ingest");
