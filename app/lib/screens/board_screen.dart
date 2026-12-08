@@ -192,8 +192,8 @@ class BoardScreen extends ConsumerWidget {
                   ],
                 // Ajan bitirdi, CI yeşil, birleştirme senin elinde (tur 16, 2026-12-08): "benden ne bekliyor"un üçüncü yüzü.
                 for (final e in list)
-                  for (final l in e.snap == null ? const <WorkLine>[] : mergeWaiting(e.snap!)) ...[
-                    _DecisionStrip(project: e.name, title: 'birleştirmeni bekliyor', question: '${l.subtitle} · ${l.title}', onTap: () => onOpenProject(e.id)),
+                  for (final (l, since) in e.snap == null ? const <(WorkLine, DateTime?)>[] : mergeWaiting(e.snap!)) ...[
+                    _DecisionStrip(project: e.name, title: ['birleştirmeni bekliyor', if (since != null) ago(since, now)].join(' · '), question: '${l.subtitle} · ${l.title}', onTap: () => onOpenProject(e.id)),
                     const SizedBox(height: RS.sm),
                   ],
                 Wrap(

@@ -192,6 +192,7 @@ class ReleaseChain {
   String? get build => json['build_number'];
   String? get version => json['marketing_version'];
   String? get ciRunId => json['ci_run_id'];
+  DateTime? get ciAt => DateTime.tryParse(json['ci_at'] as String? ?? '')?.toLocal();
   bool get readyForTest => json['ready_for_test'] == true;
   /// Apple durumu Relay'in kendi App Store Connect okumasından mı (true), CI beyanından mı (false).
   bool get appleVerified => json['apple_verified'] == true;

@@ -33,7 +33,7 @@ void main() {
         ReleaseChain('a', {'ci': 'running'}),
         ReleaseChain('b', {'ci': 'failure'}),
         ReleaseChain('d', {'ci': 'success', 'apple': 'valid', 'ready_for_test': true, 'last_seq': 9}),
-        ReleaseChain('e', {'ci': 'success'}),
+        ReleaseChain('e', {'ci': 'success', 'ci_at': '2026-12-04T09:00:00Z'}),
       ],
       evidence: {'pr:1': Evidence('pr:1', 'pr', 'PR #1 · Ofis düzeni', null)},
       actors: [
@@ -53,7 +53,8 @@ void main() {
     expect(byId['actor:claude-x']!.title, 'Hatları çiziyorum');
     expect(byId['actor:claude-x']!.stop, 0);
     expect(linesSummary(l), '1 iş seni bekliyor, 1 iş takıldı, 2 iş ilerliyor.');
-    expect([for (final x in mergeWaiting(s)) x.id], ['pr:4']); // Pano şeridi: yalnız yeşil açık PR
+    expect([for (final (x, _) in mergeWaiting(s)) x.id], ['pr:4']); // Pano şeridi: yalnız yeşil açık PR
+    expect(mergeWaiting(s).single.$2, DateTime.utc(2026, 12, 4, 9).toLocal()); // ne zamandır bekliyor (tur 17)
   });
 
   test('izin bekleyen thread en üstte, araç adıyla; tur bitince cevabını bekliyor', () {

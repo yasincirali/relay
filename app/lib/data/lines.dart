@@ -168,5 +168,12 @@ String linesSummary(List<WorkLine> lines) {
 }
 
 /// Açık PR, CI yeşil, karar yok: birleştirme kişinin elinde (tur 16). Hat haritasıyla aynı kanıt.
-List<WorkLine> mergeWaiting(Snapshot s) =>
-    [for (final l in workLinesOf(s)) if (l.word == 'birleştirme bekliyor') l];
+/// İkinci değer CI'nın yeşile döndüğü an (tur 17); eski projection'da yok, süre yazılmaz.
+List<(WorkLine, DateTime?)> mergeWaiting(Snapshot s) {
+  final prs = ((s.raw['state'] as Map?)?['prs'] as Map?)?.cast<String, dynamic>() ?? const {};
+  final chains = {for (final r in s.releases) r.sha: r};
+  return [
+    for (final l in workLinesOf(s))
+      if (l.word == 'birleştirme bekliyor') (l, chains[(prs[l.id] as Map?)?['head_sha']]?.ciAt),
+  ];
+}
