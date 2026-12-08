@@ -191,8 +191,11 @@ class BoardScreen extends ConsumerWidget {
                     const SizedBox(height: RS.sm),
                   ],
                 // Ajan bitirdi, CI yeşil, birleştirme senin elinde (tur 16, 2026-12-08): "benden ne bekliyor"un üçüncü yüzü.
-                for (final e in list)
-                  for (final (l, since) in e.snap == null ? const <(WorkLine, DateTime?)>[] : mergeWaiting(e.snap!)) ...[
+                // En uzun bekleyen üstte, projeler arası (tur 19): eskiyen PR çakışma riski taşır. Süresi bilinmeyen en altta.
+                for (final (e, l, since) in [
+                  for (final e in list)
+                    for (final (l, since) in e.snap == null ? const <(WorkLine, DateTime?)>[] : mergeWaiting(e.snap!)) (e, l, since)
+                ]..sort((x, y) => (x.$3 ?? DateTime(9999)).compareTo(y.$3 ?? DateTime(9999)))) ...[
                     _DecisionStrip(project: e.name, title: ['birleştirmeni bekliyor', if (since != null) ago(since, now)].join(' · '), question: '${l.subtitle} · ${l.title}', onTap: () => onOpenProject(e.id)),
                     const SizedBox(height: RS.sm),
                   ],
