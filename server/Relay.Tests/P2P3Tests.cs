@@ -216,11 +216,12 @@ public sealed partial class AcceptanceTests
             again["workflow_run"]!["id"] = id;
             again["workflow_run"]!["run_number"] = id - 8048;
             again["workflow_run"]!["conclusion"] = conclusion;
+            again["workflow_run"]!["updated_at"] = "2026-12-02T10:30:00Z"; // kırmızıdan 2,5 sa sonra
             await PostGitHub(again.ToJsonString(), $"dlv-cirun-{id}-" + sha, "workflow_run");
         }
         h.PushFake.Requests.Clear();
         Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow));
-        Assert.StartsWith("CI düzeldi: server #8", b.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString());
+        Assert.StartsWith("CI düzeldi (2 sa sonra): server #8", b.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString());
     }
 
     [Fact]

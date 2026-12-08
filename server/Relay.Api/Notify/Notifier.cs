@@ -73,14 +73,17 @@ public sealed class Notifier(NpgsqlDataSource db, IHttpClientFactory http, IConf
                            where m.project_id = e.project_id and m.type = 'pr.merged' and m.metadata->>'merge_commit_sha' = e.metadata->>'head_sha'
                            order by m.seq desc limit 1)
                            -- CI kırmızı (tur 13, 2026-12-07): hangi iş ve hangi PR; PR'ı commit'inden bul (açılış ya da güncelleme olayı).
-                           when e.type = 'ci.completed' then (case when e.metadata->>'conclusion' = 'success' then 'CI düzeldi: ' else 'CI kırmızı: ' end) || coalesce(e.metadata->>'evidence_label', 'CI') || coalesce(' · ' || (
+                           when e.type = 'ci.completed' then (case when e.metadata->>'conclusion' = 'success' then 'CI düzeldi' || coalesce(' (' || (
+                               -- Kırmızı ne kadar sürdü (tur 15): son kırmızıdan bu yeşile.
+                               case when e.occurred_at - prev.at < interval '1 hour' then greatest(1, extract(epoch from e.occurred_at - prev.at)::int / 60) || ' dk'
+                                    else (extract(epoch from e.occurred_at - prev.at)::int / 3600) || ' sa' end) || ' sonra)', '') || ': ' else 'CI kırmızı: ' end) || coalesce(e.metadata->>'evidence_label', 'CI') || coalesce(' · ' || (
                            select m.metadata->>'evidence_label' from event_log m
                            where m.project_id = e.project_id and m.type like 'pr.%' and m.metadata->>'head_sha' = e.metadata->>'head_sha'
                            order by m.seq desc limit 1), '') end)
                 from event_log e
                 left join decisions d on d.project_id = e.project_id and d.requested_seq = e.seq
                 -- CI düzeldi (tur 14, 2026-12-08): aynı dal ve aynı iş bir önceki koşuda kırmızıydı. Dalı olmayan eski olay eşleşmez.
-                left join lateral (select x.metadata->>'conclusion' as conclusion from event_log x
+                left join lateral (select x.metadata->>'conclusion' as conclusion, x.occurred_at as at from event_log x
                     where e.type = 'ci.completed' and x.project_id = e.project_id and x.type = 'ci.completed' and x.seq < e.seq
                       and x.metadata->>'name' = e.metadata->>'name' and x.metadata->>'head_branch' = e.metadata->>'head_branch'
                     order by x.seq desc limit 1) prev on true
