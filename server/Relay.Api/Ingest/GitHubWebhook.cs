@@ -158,7 +158,7 @@ public static class GitHubWebhook
                 var runId = S(run["id"]);
                 var meta = new JsonObject
                 {
-                    ["run_id"] = runId, ["head_sha"] = S(run["head_sha"]), ["name"] = S(run["name"]),
+                    ["run_id"] = runId, ["head_sha"] = S(run["head_sha"]), ["head_branch"] = S(run["head_branch"]), ["name"] = S(run["name"]),
                     ["conclusion"] = S(run["conclusion"]), ["url"] = S(run["html_url"]),
                     ["evidence_kind"] = "ci_run", ["evidence_label"] = $"{S(run["name"])} #{S(run["run_number"])}",
                     ["evidence_url"] = S(run["html_url"]),

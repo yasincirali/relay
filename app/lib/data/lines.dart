@@ -166,3 +166,14 @@ String linesSummary(List<WorkLine> lines) {
   if (parts.isEmpty) return lines.isEmpty ? 'Henüz hat yok. İlk sinyal bir thread, PR ya da CI koşusu olacak.' : 'Her şey yolunda, bekleyen iş yok.';
   return '${parts.join(', ')}.';
 }
+
+/// Açık PR, CI yeşil, karar yok: birleştirme kişinin elinde (tur 16). Hat haritasıyla aynı kanıt.
+/// İkinci değer CI'nın yeşile döndüğü an (tur 17); eski projection'da yok, süre yazılmaz.
+List<(WorkLine, DateTime?)> mergeWaiting(Snapshot s) {
+  final prs = ((s.raw['state'] as Map?)?['prs'] as Map?)?.cast<String, dynamic>() ?? const {};
+  final chains = {for (final r in s.releases) r.sha: r};
+  return [
+    for (final l in workLinesOf(s))
+      if (l.word == 'birleştirme bekliyor') (l, chains[(prs[l.id] as Map?)?['head_sha']]?.ciAt),
+  ];
+}

@@ -66,6 +66,7 @@ class BoardCounts {
     : working = s.agentStates.values.where((a) => a.state == 'active').length,
       decisions = s.decisions.where((d) => d.status == 'open').length,
       waiting = s.actors.where((a) => a.waiting != null).length,
+      awaitingMerge = mergeWaiting(s).length,
       // Push'landı = PR'ı olan, henüz teste hazır olmayan zincir. CI başarısı teste hazır değildir.
       pushed = s.releases.where((r) => r.pr != null && !r.readyForTest).length,
       testFlight = s.releases.where((r) => r.readyForTest).length,
@@ -76,7 +77,7 @@ class BoardCounts {
       byStatus[w.status] = byStatus[w.status]! + 1;
     }
   }
-  final int working, decisions, waiting, pushed, testFlight;
+  final int working, decisions, waiting, awaitingMerge, pushed, testFlight;
   final Map<String, int> byStatus;
 }
 
@@ -189,13 +190,19 @@ class BoardScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: RS.sm),
                   ],
+                // Ajan bitirdi, CI yeşil, birleştirme senin elinde (tur 16, 2026-12-08): "benden ne bekliyor"un üçüncü yüzü.
+                for (final e in list)
+                  for (final (l, since) in e.snap == null ? const <(WorkLine, DateTime?)>[] : mergeWaiting(e.snap!)) ...[
+                    _DecisionStrip(project: e.name, title: ['birleştirmeni bekliyor', if (since != null) ago(since, now)].join(' · '), question: '${l.subtitle} · ${l.title}', onTap: () => onOpenProject(e.id)),
+                    const SizedBox(height: RS.sm),
+                  ],
                 Wrap(
                   spacing: RS.sm,
                   runSpacing: RS.sm,
                   children: [
                     _Stat(
                       Icons.front_hand_outlined,
-                      '${sum((c) => c.decisions + c.waiting)} seni bekliyor',
+                      '${sum((c) => c.decisions + c.waiting + c.awaitingMerge)} seni bekliyor',
                       RC.amber,
                     ),
                     _Stat(

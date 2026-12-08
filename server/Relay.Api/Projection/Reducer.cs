@@ -57,6 +57,8 @@ public sealed class ReleaseChain
     public string? CiRunId { get; set; }
     /// <summary>none | queued | running | success | failure</summary>
     public string Ci { get; set; } = "none";
+    /// <summary>CI'nın son bittiği an (tur 17, 2026-12-08): yeşil PR ne zamandır birleştirme bekliyor. Eski projection'da yok.</summary>
+    public DateTimeOffset? CiAt { get; set; }
     public string? BuildNumber { get; set; }
     public string? MarketingVersion { get; set; }
     /// <summary>none | uploaded | processing | valid | failed</summary>
@@ -203,6 +205,7 @@ public static class Reducer
                         "ci.running" => "running",
                         _ => M("conclusion") == "success" ? "success" : "failure",
                     };
+                    if (e.Type == "ci.completed") ch.CiAt = e.OccurredAt;
                 }
                 break;
 

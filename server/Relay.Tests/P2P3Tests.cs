@@ -201,13 +201,27 @@ public sealed partial class AcceptanceTests
         var run = new JsonObject
         {
             ["action"] = "completed", ["installation"] = new JsonObject { ["id"] = inst }, ["repository"] = new JsonObject { ["id"] = repo },
-            ["workflow_run"] = new JsonObject { ["id"] = 8055, ["head_sha"] = sha, ["name"] = "server", ["run_number"] = 7, ["conclusion"] = "failure", ["updated_at"] = "2026-12-02T08:00:00Z" },
+            ["workflow_run"] = new JsonObject { ["id"] = 8055, ["head_sha"] = sha, ["head_branch"] = "fix", ["name"] = "server", ["run_number"] = 7, ["conclusion"] = "failure", ["updated_at"] = "2026-12-02T08:00:00Z" },
         }.ToJsonString();
         await PostGitHub(run, "dlv-cirun-" + sha, "workflow_run");
         h.PushFake.Requests.Clear();
         Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow));
         var body = b.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString();
         Assert.StartsWith("CI kırmızı: server #7 · PR #55", body);
+
+        // Aynı dalda ilk yeşil "düzeldi" der, ikinci yeşil susar (tur 14).
+        foreach (var (id, conclusion) in new[] { (8056, "success"), (8057, "success") })
+        {
+            var again = JsonNode.Parse(run)!.AsObject();
+            again["workflow_run"]!["id"] = id;
+            again["workflow_run"]!["run_number"] = id - 8048;
+            again["workflow_run"]!["conclusion"] = conclusion;
+            again["workflow_run"]!["updated_at"] = "2026-12-02T10:30:00Z"; // kırmızıdan 2,5 sa sonra
+            await PostGitHub(again.ToJsonString(), $"dlv-cirun-{id}-" + sha, "workflow_run");
+        }
+        h.PushFake.Requests.Clear();
+        Assert.Equal(1, await Notifier.RunOnceAsync(DateTimeOffset.UtcNow));
+        Assert.StartsWith("CI düzeldi (2 sa sonra): server #8", b.Decrypt(h.PushFake.Requests.Single().Body)["body"]!.ToString());
     }
 
     [Fact]
