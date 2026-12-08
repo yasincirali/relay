@@ -53,6 +53,7 @@ void main() {
     expect(byId['actor:claude-x']!.title, 'Hatları çiziyorum');
     expect(byId['actor:claude-x']!.stop, 0);
     expect(linesSummary(l), '1 iş seni bekliyor, 1 iş takıldı, 2 iş ilerliyor.');
+    expect([for (final x in mergeWaiting(s)) x.id], ['pr:4']); // Pano şeridi: yalnız yeşil açık PR
   });
 
   test('izin bekleyen thread en üstte, araç adıyla; tur bitince cevabını bekliyor', () {

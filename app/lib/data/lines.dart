@@ -166,3 +166,7 @@ String linesSummary(List<WorkLine> lines) {
   if (parts.isEmpty) return lines.isEmpty ? 'Henüz hat yok. İlk sinyal bir thread, PR ya da CI koşusu olacak.' : 'Her şey yolunda, bekleyen iş yok.';
   return '${parts.join(', ')}.';
 }
+
+/// Açık PR, CI yeşil, karar yok: birleştirme kişinin elinde (tur 16). Hat haritasıyla aynı kanıt.
+List<WorkLine> mergeWaiting(Snapshot s) =>
+    [for (final l in workLinesOf(s)) if (l.word == 'birleştirme bekliyor') l];
