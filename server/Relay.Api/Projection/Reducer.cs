@@ -63,6 +63,8 @@ public sealed class ReleaseChain
     public string? MarketingVersion { get; set; }
     /// <summary>none | uploaded | processing | valid | failed</summary>
     public string Apple { get; set; } = "none";
+    /// <summary>Build Apple'a ilk ulaştığı an (tur 21, 2026-12-09): "Apple ne zamandır işliyor". Eski projection'da yok.</summary>
+    public DateTimeOffset? AppleAt { get; set; }
     /// <summary>unknown | waiting | ready</summary>
     public string Group { get; set; } = "unknown";
     public string? GroupName { get; set; }
@@ -216,7 +218,7 @@ public static class Reducer
                     ch.BuildNumber = M("build_number");
                     ch.MarketingVersion = M("marketing_version");
                     ch.AppleAppId ??= M("apple_app_id");
-                    if (ch.Apple == "none") ch.Apple = "uploaded";
+                    if (ch.Apple == "none") { ch.Apple = "uploaded"; ch.AppleAt ??= e.OccurredAt; }
                 }
                 break;
 
@@ -228,6 +230,7 @@ public static class Reducer
                     ch.MarketingVersion ??= M("marketing_version");
                     ch.AppleAppId ??= M("apple_app_id");
                     ch.AppleVerified = M("verified_by") == "apple_api";
+                    ch.AppleAt ??= e.OccurredAt;
                     ch.Apple = M("processing_state") switch
                     {
                         "VALID" => "valid",

@@ -99,6 +99,16 @@ void main() {
     expect(l, ['PR #2 · Ofis', 'pr:1']);
   });
 
+  test('Apple bir saati geçince süresi yazılır', () {
+    Snapshot at(String appleAt) => snap(
+          prs: {'pr:7': {'state': 'merged', 'head_sha': 'h', 'merge_sha': 'm'}},
+          releases: [ReleaseChain('m', {'ci': 'success', 'apple': 'processing', 'apple_at': appleAt})],
+        );
+    final now = DateTime.utc(2026, 12, 9, 12);
+    expect(workLinesOf(at('2026-12-09T11:30:00Z'), now: now).single.word, 'Apple işliyor');
+    expect(workLinesOf(at('2026-12-09T09:00:00Z'), now: now).single.word, 'Apple işliyor · 3 sa');
+  });
+
   test('bağsız açık karar Onay durağında kendi hattı olur', () {
     final d = Decision(id: 'd1', question: 'Yayınlayalım mı?', recommendation: 'Evet', options: const [], status: 'open', version: 1);
     final l = workLinesOf(snap(decisions: [d]));
