@@ -1,0 +1,19 @@
+# Render deploy (tur 25, 2026-12-09): Render'ın otomatik dağıtımı çalışmıyor, her merge sonrası elle
+# "Manual Deploy" gerekiyordu. main'e her push'ta Render'ın deploy hook'u çağrılır.
+# Hook adresi sırdır (bilen deploy tetikler): yalnız repo secret'ı RENDER_DEPLOY_HOOK_URL'de durur,
+# log'a basılmaz. Secret yoksa iş hiçbir şey yapmadan geçer.
+name: deploy
+on:
+  push:
+    branches: [main]
+concurrency: deploy
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Render deploy hook
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK" ]; then echo "RENDER_DEPLOY_HOOK_URL yok, atlandı"; exit 0; fi
+          curl -fsS -X POST -o /dev/null "$HOOK" && echo "deploy istendi"
