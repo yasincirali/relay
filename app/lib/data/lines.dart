@@ -39,7 +39,7 @@ String prTitle(String label) {
   return i < 0 ? label : label.substring(i + 3);
 }
 
-List<WorkLine> workLinesOf(Snapshot s, {int doneLimit = 4}) {
+List<WorkLine> workLinesOf(Snapshot s, {int doneLimit = 4, DateTime? now}) {
   final lines = <WorkLine>[];
   final state = (s.raw['state'] as Map?)?.cast<String, dynamic>() ?? const {};
   final prs = (state['prs'] as Map?)?.cast<String, dynamic>() ?? const {};
@@ -84,7 +84,9 @@ List<WorkLine> workLinesOf(Snapshot s, {int doneLimit = 4}) {
     } else if (chain.apple == 'none') {
       lines.add(at(2, LineState.active, 'CI çalışıyor'));
     } else {
-      lines.add(at(4, LineState.active, chain.apple == 'valid' ? 'test grubu bekleniyor' : 'Apple işliyor'));
+      // Apple bir saati geçince süresi yazılır (tur 21): uzun işleme kişinin bakması gereken şey; kısası gürültü.
+      final h = chain.appleAt == null ? 0 : (now ?? DateTime.now()).difference(chain.appleAt!).inHours;
+      lines.add(at(4, LineState.active, chain.apple == 'valid' ? 'test grubu bekleniyor' : h >= 1 ? 'Apple işliyor · $h sa' : 'Apple işliyor'));
     }
   }
 
