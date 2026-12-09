@@ -170,6 +170,10 @@ class BoardScreen extends ConsumerWidget {
               final active = [for (final e in list) if (isWorkedOn(e.snap, now)) e]
                 ..sort((a, b) => (lastMove(b.snap) ?? DateTime(0)).compareTo(lastMove(a.snap) ?? DateTime(0)));
               final quiet = [for (final e in list) if (!isWorkedOn(e.snap, now)) e];
+              final merges = [
+                for (final e in list)
+                  for (final (l, since) in e.snap == null ? const <(WorkLine, DateTime?)>[] : mergeWaiting(e.snap!)) (e, l, since)
+              ]..sort((x, y) => (x.$3 ?? DateTime(9999)).compareTo(y.$3 ?? DateTime(9999)));
               return [
                 for (final e in list)
                   if (e.snap?.openDecision case final d?) ...[
@@ -192,13 +196,15 @@ class BoardScreen extends ConsumerWidget {
                   ],
                 // Ajan bitirdi, CI yeşil, birleştirme senin elinde (tur 16, 2026-12-08): "benden ne bekliyor"un üçüncü yüzü.
                 // En uzun bekleyen üstte, projeler arası (tur 19): eskiyen PR çakışma riski taşır. Süresi bilinmeyen en altta.
-                for (final (e, l, since) in [
-                  for (final e in list)
-                    for (final (l, since) in e.snap == null ? const <(WorkLine, DateTime?)>[] : mergeWaiting(e.snap!)) (e, l, since)
-                ]..sort((x, y) => (x.$3 ?? DateTime(9999)).compareTo(y.$3 ?? DateTime(9999)))) ...[
+                // En fazla 3 şerit (tur 22): gece birikmiş PR'lar Pano'yu itmesin; kalanı tek satırda sayılır.
+                for (final (e, l, since) in merges.take(3)) ...[
                     _DecisionStrip(project: e.name, title: ['birleştirmeni bekliyor', if (since != null) ago(since, now)].join(' · '), question: '${l.subtitle} · ${l.title}', onTap: () => onOpenProject(e.id)),
                     const SizedBox(height: RS.sm),
                   ],
+                if (merges.length > 3) ...[
+                  Text('ve ${merges.length - 3} PR daha birleştirmeni bekliyor', style: t.bodyMedium?.copyWith(color: RC.textMuted)),
+                  const SizedBox(height: RS.sm),
+                ],
                 Wrap(
                   spacing: RS.sm,
                   runSpacing: RS.sm,
